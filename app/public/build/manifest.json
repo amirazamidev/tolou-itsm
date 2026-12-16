@@ -1,0 +1,95 @@
+{
+  "_jsx-runtime-BZi9cxqW.js": {
+    "file": "assets/jsx-runtime-BZi9cxqW.js",
+    "name": "jsx-runtime",
+    "imports": [
+      "_rolldown-runtime-WkwZ5CU-.js"
+    ]
+  },
+  "_rolldown-runtime-WkwZ5CU-.js": {
+    "file": "assets/rolldown-runtime-WkwZ5CU-.js",
+    "name": "rolldown-runtime"
+  },
+  "resources/js/app.tsx": {
+    "file": "assets/app-xXqwIEvM.js",
+    "name": "app",
+    "src": "resources/js/app.tsx",
+    "isEntry": true,
+    "imports": [
+      "_rolldown-runtime-WkwZ5CU-.js"
+    ],
+    "dynamicImports": [
+      "resources/js/pages/Error.tsx",
+      "resources/js/pages/Login.tsx",
+      "resources/js/pages/Preview.tsx",
+      "resources/js/pages/Recovery.tsx",
+      "resources/js/pages/Welcome.tsx",
+      "resources/js/pages/Workspace.tsx"
+    ],
+    "css": [
+      "assets/app-Cam8SiKZ.css"
+    ]
+  },
+  "resources/js/pages/Error.tsx": {
+    "file": "assets/Error-CNqFv-Dn.js",
+    "name": "Error",
+    "src": "resources/js/pages/Error.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_jsx-runtime-BZi9cxqW.js"
+    ]
+  },
+  "resources/js/pages/Login.tsx": {
+    "file": "assets/Login-D_OmLVgQ.js",
+    "name": "Login",
+    "src": "resources/js/pages/Login.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.tsx",
+      "_jsx-runtime-BZi9cxqW.js"
+    ]
+  },
+  "resources/js/pages/Preview.tsx": {
+    "file": "assets/Preview-DPwXiSWW.js",
+    "name": "Preview",
+    "src": "resources/js/pages/Preview.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_rolldown-runtime-WkwZ5CU-.js",
+      "resources/js/app.tsx",
+      "_jsx-runtime-BZi9cxqW.js"
+    ]
+  },
+  "resources/js/pages/Recovery.tsx": {
+    "file": "assets/Recovery-DyOFn-Ol.js",
+    "name": "Recovery",
+    "src": "resources/js/pages/Recovery.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.tsx",
+      "_jsx-runtime-BZi9cxqW.js"
+    ]
+  },
+  "resources/js/pages/Welcome.tsx": {
+    "file": "assets/Welcome-CTBvTSgL.js",
+    "name": "Welcome",
+    "src": "resources/js/pages/Welcome.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_rolldown-runtime-WkwZ5CU-.js",
+      "resources/js/app.tsx",
+      "_jsx-runtime-BZi9cxqW.js"
+    ]
+  },
+  "resources/js/pages/Workspace.tsx": {
+    "file": "assets/Workspace-CMySVOQs.js",
+    "name": "Workspace",
+    "src": "resources/js/pages/Workspace.tsx",
+    "isDynamicEntry": true,
+    "imports": [
+      "_rolldown-runtime-WkwZ5CU-.js",
+      "resources/js/app.tsx",
+      "_jsx-runtime-BZi9cxqW.js"
+    ]
+  }
+}

@@ -1,0 +1,12 @@
+**
+!Dockerfile
+!crates.tar.gz
+!db/
+!db/**
+!app/
+!app/**
+app/.env*
+app/target/
+app/node_modules/
+app/storage/
+app/public/hot

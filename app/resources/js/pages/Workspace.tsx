@@ -1,0 +1,974 @@
+import { Operations, Summary, states, priority, slaText, type OperationsData } from '../Operations';
+import { router, useForm } from '@inertiajs/react';
+import { useState, useEffect, type ReactNode } from 'react';
+import { Security, type Org } from '../Security';
+type Item = { id: string; title: string; org: string; date: string };
+type Live = { organizations: Org[]; tickets: Item[]; assets: Item[]; ops: OperationsData };
+type Counts = { id: string; assets: number | null; tickets: number | null };
+const num = (n: number | null | undefined) => (n == null ? '—' : n.toLocaleString('fa-IR'));
+const date = (s: string) => new Date(s).toLocaleString('fa-IR');
+const labels = {
+    dashboard: 'داشبورد عملیات',
+    tickets: 'مدیریت تیکت‌ها',
+    customers: 'شرکت‌های مشتری',
+    technicians: 'کارشناسان و تیم‌ها',
+    assets: 'دارایی‌ها و تجهیزات',
+    phone: 'تلفن تحت وب',
+    remote: 'پشتیبانی ریموت',
+    chat: 'گفت‌وگوها',
+    contracts: 'قراردادها و SLA',
+    field: 'اعزام و خدمات حضوری',
+    reports: 'گزارش‌ها',
+    settings: 'تنظیمات',
+};
+export default function Workspace({
+    name,
+    data,
+    live,
+    socket,
+    mfa,
+    pending,
+}: {
+    name: string;
+    data: string;
+    live: string;
+    socket?: string;
+    mfa: boolean;
+    pending: string | null;
+}) {
+    const { organizations: orgs, tickets, assets, ops }: Live = JSON.parse(live);
+    const counts: Counts[] = JSON.parse(data);
+    const [page, setPage] = useState<keyof typeof labels>('dashboard');
+    const [dialog, setDialog] = useState<'menu' | 'security' | 'tickets' | 'assets' | null>(null);
+    const [search, query] = useState('');
+    const [company, filter] = useState('');
+    const form = useForm({ organization: '', title: '' });
+    const [selected, setSelected] = useState('');
+    const openTickets = tickets.filter((i) => ops.clocks[i.id]?.state !== 'resolved');
+    useEffect(() => {
+        if (!['dashboard', 'contracts', 'remote', 'tickets'].includes(page)) return;
+        const timer = setInterval(() => {
+            if (!document.hidden) router.reload({ only: ['live'] });
+        }, 30000);
+        return () => clearInterval(timer);
+    }, [page]);
+    const go = (id: keyof typeof labels) => {
+        setSelected('');
+        query('');
+        filter('');
+        setPage(id);
+        window.scrollTo(0, 0);
+    };
+    const orgName = (id: string) => orgs.find((o) => o.id === id)?.name;
+    const writable = (kind: string) => orgs.filter((o) => (kind === 'tickets' ? o.ticketWrite : o.assetWrite));
+    function open(kind: 'tickets' | 'assets') {
+        form.reset();
+        form.setData({ title: '', organization: writable(kind)[0]?.id ?? '' });
+        setDialog(kind);
+    }
+    function tools(kind: string) {
+        if (kind === 'dashboard')
+            return (
+                <div className="tabletools">
+                    {['همه درخواست‌ها', 'بحرانی', 'بدون مسئول', 'نزدیک نقض SLA'].map((label, i) => (
+                        <button
+                            key={label}
+                            disabled={i !== 0}
+                            onClick={() => go('tickets')}
+                            className={i ? 'btn secondary' : 'btn soft'}
+                        >
+                            {label}
+                        </button>
+                    ))}
+                </div>
+            );
+        return (
+            <div className="tabletools">
+                <input
+                    className="input"
+                    placeholder="جست‌وجو..."
+                    value={search}
+                    onChange={(e) => query(e.target.value)}
+                />
+                {kind !== 'customers' && (
+                    <select className="input" value={company} onChange={(e) => filter(e.target.value)}>
+                        <option value="">همه مشتریان</option>
+                        {orgs.map((o) => (
+                            <option key={o.id} value={o.id}>
+                                {o.name}
+                            </option>
+                        ))}
+                    </select>
+                )}
+            </div>
+        );
+    }
+    function rows(kind: string, n: number) {
+        let result: ReactNode[] = [];
+        if (kind === 'customers')
+            result = orgs
+                .filter((o) => o.name.includes(search))
+                .map((o) => {
+                    const c = counts.find((x) => x.id === o.id);
+                    return (
+                        <tr key={o.id}>
+                            <td>
+                                <b>{o.name}</b>
+                            </td>
+                            <td dir="ltr">{o.id}</td>
+                            <td>—</td>
+                            <td>—</td>
+                            <td>{num(c?.assets)}</td>
+                            <td>{num(c?.tickets)}</td>
+                            <td>—</td>
+                        </tr>
+                    );
+                });
+        if (['assets', 'tickets', 'dashboard'].includes(kind))
+            result = (kind === 'assets' ? assets : tickets)
+                .filter((i) =>
+                    kind === 'dashboard'
+                        ? ops.clocks[i.id]?.state !== 'resolved'
+                        : (!company || company === i.org) && i.title.includes(search),
+                )
+                .slice(0, kind === 'dashboard' ? 4 : undefined)
+                .map((i) => {
+                    const key = (
+                            <b title={i.id} dir="ltr">
+                                {i.id.slice(0, 8)}
+                            </b>
+                        ),
+                        state = <span className="pill blue">{states[ops.clocks[i.id]?.state] || 'جدید'}</span>;
+                    if (kind === 'assets')
+                        return (
+                            <tr key={i.id}>
+                                <td>{i.title}</td>
+                                <td>{orgName(i.org)}</td>
+                                <td>—</td>
+                                <td>—</td>
+                                <td>—</td>
+                                <td>—</td>
+                                <td>—</td>
+                            </tr>
+                        );
+                    return kind === 'dashboard' ? (
+                        <tr key={i.id}>
+                            <td>
+                                {key}
+                                <span className="sub">{i.title}</span>
+                            </td>
+                            <td>{orgName(i.org)}</td>
+                            <td>—</td>
+                            <td>—</td>
+                            <td>{state}</td>
+                        </tr>
+                    ) : (
+                        <tr key={i.id}>
+                            <td>{key}</td>
+                            <td>
+                                <button
+                                    className="link"
+                                    style={{
+                                        font: 'inherit',
+                                        background: 'none',
+                                        border: 0,
+                                        color: 'inherit',
+                                        cursor: 'pointer',
+                                    }}
+                                    onClick={() => {
+                                        go('chat');
+                                        setSelected(i.id);
+                                    }}
+                                >
+                                    {i.title}
+                                </button>
+                            </td>
+                            <td>{orgName(i.org)}</td>
+                            <td>—</td>
+                            <td>{priority[ops.clocks[i.id]?.priority]}</td>
+                            <td>—</td>
+                            <td>{state}</td>
+                            <td>{slaText(ops.clocks[i.id])}</td>
+                        </tr>
+                    );
+                });
+        return (
+            <tbody>
+                {result.length ? (
+                    result
+                ) : (
+                    <tr>
+                        <td colSpan={n}>—</td>
+                    </tr>
+                )}
+            </tbody>
+        );
+    }
+    const activity = [...tickets, ...assets].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 3);
+    const disconnected = 'اتصال برقرار نشده است';
+    return (
+        <>
+            <div className={'app'}>
+                <aside className={'sidebar'}>
+                    <div className={'brand'}>
+                        <div className={'brandmark'}>
+                            <img src={'/tolou.png'} alt={'لوگوی طلوع تکنولوژی'} />
+                        </div>
+                        <div>
+                            <strong>{'طلوع تکنولوژی'}</strong>
+                            <small>{'TOLOU TECHNOLOGY · IT SERVICES'}</small>
+                        </div>
+                    </div>
+                    <nav className={'nav'}>
+                        <div className={'navlabel'}>{'فضای کاری'}</div>
+                        <a
+                            data-page={'dashboard'}
+                            onClick={() => {
+                                go('dashboard');
+                            }}
+                            className={page === 'dashboard' ? 'active' : ''}
+                        >
+                            <span className={'ico'}>{'▦'}</span>
+                            {'داشبورد عملیات'}
+                        </a>
+                        <a
+                            data-page={'tickets'}
+                            onClick={() => {
+                                go('tickets');
+                            }}
+                            className={page === 'tickets' ? 'active' : ''}
+                        >
+                            <span className={'ico'}>{'▤'}</span>
+                            {'مدیریت تیکت‌ها '}
+                            <span className={'badge'}>{num(openTickets.length)}</span>
+                        </a>
+                        <a
+                            data-page={'customers'}
+                            onClick={() => {
+                                go('customers');
+                            }}
+                            className={page === 'customers' ? 'active' : ''}
+                        >
+                            <span className={'ico'}>{'◉'}</span>
+                            {'شرکت‌های مشتری'}
+                        </a>
+                        <a
+                            data-page={'technicians'}
+                            onClick={() => {
+                                go('technicians');
+                            }}
+                            className={page === 'technicians' ? 'active' : ''}
+                        >
+                            <span className={'ico'}>{'⌘'}</span>
+                            {'کارشناسان و تیم‌ها'}
+                        </a>
+                        <a
+                            data-page={'assets'}
+                            onClick={() => {
+                                go('assets');
+                            }}
+                            className={page === 'assets' ? 'active' : ''}
+                        >
+                            <span className={'ico'}>{'▣'}</span>
+                            {'دارایی‌ها و تجهیزات'}
+                        </a>
+                        <div className={'navlabel'}>{'مرکز ارتباطات'}</div>
+                        <a
+                            data-page={'phone'}
+                            onClick={() => {
+                                go('phone');
+                            }}
+                            className={page === 'phone' ? 'active' : ''}
+                        >
+                            <span className={'ico'}>{'◖'}</span>
+                            {'تلفن تحت وب'}
+                        </a>
+                        <a
+                            data-page={'remote'}
+                            onClick={() => {
+                                go('remote');
+                            }}
+                            className={page === 'remote' ? 'active' : ''}
+                        >
+                            <span className={'ico'}>{'▧'}</span>
+                            {'پشتیبانی ریموت'}
+                        </a>
+                        <a
+                            data-page={'chat'}
+                            onClick={() => {
+                                go('chat');
+                            }}
+                            className={page === 'chat' ? 'active' : ''}
+                        >
+                            <span className={'ico'}>{'☷'}</span>
+                            {'گفت‌وگوها'}
+                        </a>
+                        <div className={'navlabel'}>{'مدیریت خدمات'}</div>
+                        <a
+                            data-page={'contracts'}
+                            onClick={() => {
+                                go('contracts');
+                            }}
+                            className={page === 'contracts' ? 'active' : ''}
+                        >
+                            <span className={'ico'}>{'▧'}</span>
+                            {'قراردادها و SLA'}
+                        </a>
+                        <a
+                            data-page={'field'}
+                            onClick={() => {
+                                go('field');
+                            }}
+                            className={page === 'field' ? 'active' : ''}
+                        >
+                            <span className={'ico'}>{'⌖'}</span>
+                            {'اعزام و خدمات حضوری'}
+                        </a>
+                        <a
+                            data-page={'reports'}
+                            onClick={() => {
+                                go('reports');
+                            }}
+                            className={page === 'reports' ? 'active' : ''}
+                        >
+                            <span className={'ico'}>{'▥'}</span>
+                            {'گزارش‌ها'}
+                        </a>
+                        <a
+                            data-page={'settings'}
+                            onClick={() => {
+                                go('settings');
+                            }}
+                            className={page === 'settings' ? 'active' : ''}
+                        >
+                            <span className={'ico'}>{'⚙'}</span>
+                            {'تنظیمات'}
+                        </a>
+                    </nav>
+                    <div className={'sidefoot'}>
+                        <b>وضعیت زیرساخت</b>
+                        <br />
+                        <span className="online"></span>PostgreSQL
+                        <br />
+                        {orgs.map((o) => (
+                            <div key={o.id}>{o.name}</div>
+                        ))}
+                    </div>
+                </aside>
+                {'\n'}
+                <main className={'main'}>
+                    <header className={'topbar'}>
+                        <div
+                            className="crumb"
+                            role="button"
+                            aria-label="فضای کاری"
+                            tabIndex={0}
+                            onClick={() => setDialog('menu')}
+                            onKeyDown={(e) => {
+                                if (e.key === 'Enter') setDialog('menu');
+                            }}
+                        >
+                            {'طلوع تکنولوژی '}
+                            <span style={{ color: '#c3cbd6' }}>{'/'}</span> <b id={'crumb'}>{labels[page]}</b>
+                        </div>
+                        <div className={'topright'}>
+                            <input
+                                className="search"
+                                style={{ font: 'inherit' }}
+                                placeholder="⌕   جست‌وجوی مشتری، تیکت، دستگاه..."
+                                onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                        const v = e.currentTarget.value;
+                                        go(
+                                            orgs.some((o) => o.name.includes(v))
+                                                ? 'customers'
+                                                : assets.some((i) => i.title.includes(v))
+                                                  ? 'assets'
+                                                  : 'tickets',
+                                        );
+                                        query(v);
+                                    }
+                                }}
+                            />
+                            <span style={{ fontSize: '18px', color: '#718096' }}>{'♧'}</span>
+                            <div className={'avatar'}>{name.slice(0, 1)}</div>
+                            <div>
+                                <b style={{ fontSize: '10px' }}>{name}</b>
+                                <small className="sub">
+                                    <a
+                                        onClick={() => router.post('/logout')}
+                                        role="button"
+                                        tabIndex={0}
+                                        onKeyDown={(e) => {
+                                            if (e.key === 'Enter') router.post('/logout');
+                                        }}
+                                    >
+                                        خروج
+                                    </a>
+                                </small>
+                            </div>
+                        </div>
+                    </header>
+                    <section className={'content'}>
+                        {'\n'}
+                        <div className={page === 'dashboard' ? 'page active' : 'page'} id={'dashboard'}>
+                            <div className={'pagehead'}>
+                                <div>
+                                    <h1>{'نمای کلی عملیات'}</h1>
+                                    <p>{'وضعیت پشتیبانی مشتریان و فعالیت تیم فنی را در یک نگاه دنبال کنید.'}</p>
+                                </div>
+                                <div className={'actions'}>
+                                    <button
+                                        disabled={!writable('tickets').length}
+                                        className={'btn secondary'}
+                                        onClick={() => {
+                                            open('tickets');
+                                        }}
+                                    >
+                                        {'＋ ثبت تیکت'}
+                                    </button>
+                                    <button
+                                        className={'btn primary'}
+                                        onClick={() => {
+                                            go('phone');
+                                        }}
+                                    >
+                                        {'◖ شروع تماس'}
+                                    </button>
+                                </div>
+                            </div>
+                            <div className={'metrics'}>
+                                <div className={'metric'}>
+                                    <div className={'metrichead'}>
+                                        {'تیکت‌های باز '}
+                                        <span
+                                            className={'metricicon'}
+                                            style={{ background: '#edf3ff', color: '#3268e8' }}
+                                        >
+                                            {'▤'}
+                                        </span>
+                                    </div>
+                                    <strong>{num(openTickets.length)}</strong>
+                                    <span className={'trend'}>—</span>
+                                </div>
+                                <div className={'metric'}>
+                                    <div className={'metrichead'}>
+                                        {'بحرانی و فوری '}
+                                        <span
+                                            className={'metricicon'}
+                                            style={{ background: '#fff0f0', color: '#df5b62' }}
+                                        >
+                                            {'⚑'}
+                                        </span>
+                                    </div>
+                                    <strong>
+                                        {num(
+                                            openTickets.filter((i) =>
+                                                ['critical', 'urgent'].includes(ops.clocks[i.id]?.priority),
+                                            ).length,
+                                        )}
+                                    </strong>
+                                    <span style={{ fontSize: '10px', color: '#df5b62' }}>—</span>
+                                </div>
+                                <div className={'metric'}>
+                                    <div className={'metrichead'}>
+                                        {'جلسات ریموت فعال '}
+                                        <span
+                                            className={'metricicon'}
+                                            style={{ background: '#eaf8f2', color: '#249b78' }}
+                                        >
+                                            {'▧'}
+                                        </span>
+                                    </div>
+                                    <strong>—</strong>
+                                    <span style={{ fontSize: '10px', color: '#249b78' }}>—</span>
+                                </div>
+                                <div className={'metric'}>
+                                    <div className={'metrichead'}>
+                                        {'میانگین پاسخ اولیه '}
+                                        <span
+                                            className={'metricicon'}
+                                            style={{ background: '#fff5e9', color: '#d18a2d' }}
+                                        >
+                                            {'◷'}
+                                        </span>
+                                    </div>
+                                    <strong>—</strong>
+                                    <span className={'trend'}>—</span>
+                                </div>
+                            </div>
+                            <div className={'layout'}>
+                                <div className={'panel'}>
+                                    <div className={'panelhead'}>
+                                        <h2>{'صف تیکت‌های نیازمند رسیدگی'}</h2>
+                                        <a
+                                            onClick={() => {
+                                                go('tickets');
+                                            }}
+                                        >
+                                            {'مشاهده همه ←'}
+                                        </a>
+                                    </div>
+                                    {tools('dashboard')}
+                                    <div className={'tablewrap'}>
+                                        <table>
+                                            <thead>
+                                                <tr>
+                                                    <th>{'شناسه / موضوع'}</th>
+                                                    <th>{'مشتری'}</th>
+                                                    <th>{'اولویت'}</th>
+                                                    <th>{'مسئول'}</th>
+                                                    <th>{'وضعیت'}</th>
+                                                </tr>
+                                            </thead>
+                                            {rows('dashboard', 5)}
+                                        </table>
+                                    </div>
+                                </div>
+                                <div className={'rightcol'}>
+                                    <div className={'panel'}>
+                                        <div className={'panelhead'}>
+                                            <h2>{'پایش تعهدات SLA'}</h2>
+                                            <a
+                                                onClick={() => {
+                                                    go('contracts');
+                                                }}
+                                            >
+                                                {'جزئیات'}
+                                            </a>
+                                        </div>
+                                        <Summary ops={ops} />
+                                    </div>
+                                    <div className={'panel'}>
+                                        <div className={'panelhead'}>
+                                            <h2>{'جریان فعالیت‌ها'}</h2>
+                                            <a>{'همه فعالیت‌ها'}</a>
+                                        </div>
+                                        <div className={'activity'}>
+                                            {activity.map((i) => (
+                                                <div className="event" key={i.id}>
+                                                    <i className="dot" style={{ background: '#16a6b5' }} />
+                                                    <div>
+                                                        <b>{i.title}</b>
+                                                        <p>{orgName(i.org)}</p>
+                                                        <time>{date(i.date)}</time>
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div className={'split'}>
+                                <div className={'panel comm'}>
+                                    <div className={'commicon'} style={{ background: '#edf3ff', color: '#3268e8' }}>
+                                        {'◖'}
+                                    </div>
+                                    <div>
+                                        <h3>{'مرکز تماس تحت وب'}</h3>
+                                        <p>{disconnected}</p>
+                                    </div>
+                                    <button
+                                        className={'btn soft'}
+                                        onClick={() => {
+                                            go('phone');
+                                        }}
+                                    >
+                                        {'باز کردن تلفن'}
+                                    </button>
+                                </div>
+                                <div className={'panel comm'}>
+                                    <div className={'commicon'} style={{ background: '#eaf8f2', color: '#249b78' }}>
+                                        {'▧'}
+                                    </div>
+                                    <div>
+                                        <h3>{'پشتیبانی ریموت'}</h3>
+                                        <p>{disconnected}</p>
+                                    </div>
+                                    <button
+                                        className={'btn soft'}
+                                        onClick={() => {
+                                            go('remote');
+                                        }}
+                                    >
+                                        {'مدیریت ریموت'}
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                        {'\n'}
+                        <div className={page === 'tickets' ? 'page active' : 'page'} id={'tickets'}>
+                            <div className={'pagehead'}>
+                                <div>
+                                    <h1>{'مدیریت تیکت‌ها'}</h1>
+                                    <p>{'صف واحد درخواست‌ها، ارجاع، اولویت و پیگیری SLA.'}</p>
+                                </div>
+                                <button
+                                    disabled={!writable('tickets').length}
+                                    className={'btn primary'}
+                                    onClick={() => {
+                                        open('tickets');
+                                    }}
+                                >
+                                    {'＋ تیکت جدید'}
+                                </button>
+                            </div>
+                            <div className={'panel'}>
+                                {tools('tickets')}
+                                <div className={'tablewrap'}>
+                                    <table>
+                                        <thead>
+                                            <tr>
+                                                <th>{'شناسه'}</th>
+                                                <th>{'موضوع'}</th>
+                                                <th>{'مشتری'}</th>
+                                                <th>{'دسته'}</th>
+                                                <th>{'اولویت'}</th>
+                                                <th>{'مسئول'}</th>
+                                                <th>{'وضعیت'}</th>
+                                                <th>{'SLA'}</th>
+                                            </tr>
+                                        </thead>
+                                        {rows('tickets', 8)}
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                        {'\n'}
+                        <div className={page === 'customers' ? 'page active' : 'page'} id={'customers'}>
+                            <div className={'pagehead'}>
+                                <div>
+                                    <h1>{'شرکت‌های مشتری'}</h1>
+                                    <p>{'پرونده هر مشتری، شعب، کاربران، قراردادها و سوابق خدمات.'}</p>
+                                </div>
+                                <button disabled className={'btn primary'}>
+                                    {'＋ افزودن مشتری'}
+                                </button>
+                            </div>
+                            <div className={'metrics'}>
+                                <div className={'metric'}>
+                                    <div className={'metrichead'}>{'مشتریان فعال'}</div>
+                                    <strong>{num(orgs.length)}</strong>
+                                    <span className={'trend'}>—</span>
+                                </div>
+                                <div className={'metric'}>
+                                    <div className={'metrichead'}>{'شعب تحت پوشش'}</div>
+                                    <strong>—</strong>
+                                </div>
+                                <div className={'metric'}>
+                                    <div className={'metrichead'}>{'قراردادهای فعال'}</div>
+                                    <strong>—</strong>
+                                </div>
+                                <div className={'metric'}>
+                                    <div className={'metrichead'}>{'درخواست‌های این ماه'}</div>
+                                    <strong>—</strong>
+                                </div>
+                            </div>
+                            <div className={'panel'}>
+                                {tools('customers')}
+                                <div className={'tablewrap'}>
+                                    <table>
+                                        <thead>
+                                            <tr>
+                                                <th>{'شرکت'}</th>
+                                                <th>{'شناسه مشتری'}</th>
+                                                <th>{'مدیر ارتباط'}</th>
+                                                <th>{'شعب'}</th>
+                                                <th>{'تجهیزات'}</th>
+                                                <th>{'تیکت باز'}</th>
+                                                <th>{'وضعیت قرارداد'}</th>
+                                            </tr>
+                                        </thead>
+                                        {rows('customers', 7)}
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                        {'\n'}
+                        <div className={page === 'technicians' ? 'page active' : 'page'} id={'technicians'}>
+                            <div className={'pagehead'}>
+                                <div>
+                                    <h1>{'کارشناسان و تیم‌ها'}</h1>
+                                    <p>{'تخصیص ظرفیت، وضعیت حضور و مهارت‌های فنی تیم پشتیبانی.'}</p>
+                                </div>
+                                <button disabled className={'btn primary'}>
+                                    {'＋ دعوت کارشناس'}
+                                </button>
+                            </div>
+                            <div className={'sectiongrid'}>
+                                <div className={'panel info'}>
+                                    <small>{labels['technicians']}</small>
+                                    <strong>—</strong>
+                                    <p>{disconnected}</p>
+                                </div>
+                                <div className={'panel info'}>
+                                    <small>{labels['technicians']}</small>
+                                    <strong>—</strong>
+                                    <p>{disconnected}</p>
+                                </div>
+                                <div className={'panel info'}>
+                                    <small>{labels['technicians']}</small>
+                                    <strong>—</strong>
+                                    <p>{disconnected}</p>
+                                </div>
+                            </div>
+                        </div>
+                        {'\n'}
+                        <div className={page === 'assets' ? 'page active' : 'page'} id={'assets'}>
+                            <div className={'pagehead'}>
+                                <div>
+                                    <h1>{'دارایی‌ها و تجهیزات'}</h1>
+                                    <p>{'موجودی سخت‌افزار و نرم‌افزار مشتریان و ارتباط آن با سوابق تیکت.'}</p>
+                                </div>
+                                <button
+                                    disabled={!writable('assets').length}
+                                    className={'btn primary'}
+                                    onClick={() => {
+                                        open('assets');
+                                    }}
+                                >
+                                    {'＋ ثبت تجهیز'}
+                                </button>
+                            </div>
+                            <div className={'panel'}>
+                                {tools('assets')}
+                                <div className={'tablewrap'}>
+                                    <table>
+                                        <thead>
+                                            <tr>
+                                                <th>{'نام تجهیز'}</th>
+                                                <th>{'مشتری / شعبه'}</th>
+                                                <th>{'نوع'}</th>
+                                                <th>{'سیستم‌عامل'}</th>
+                                                <th>{'Agent'}</th>
+                                                <th>{'آخرین مشاهده'}</th>
+                                                <th>{'وضعیت'}</th>
+                                            </tr>
+                                        </thead>
+                                        {rows('assets', 7)}
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                        {'\n'}
+                        {['phone', 'chat', 'remote', 'contracts'].includes(page) && (
+                            <Operations
+                                key={page + selected}
+                                initial={selected}
+                                page={page}
+                                socket={socket}
+                                ops={ops}
+                                orgs={orgs}
+                                assets={assets}
+                                tickets={tickets}
+                            />
+                        )}
+                        <div className={page === 'field' ? 'page active' : 'page'} id={'field'}>
+                            <div className={'pagehead'}>
+                                <div>
+                                    <h1>{'اعزام و خدمات حضوری'}</h1>
+                                    <p>{'زمان‌بندی مأموریت، تخصیص تکنسین و ثبت گزارش حضور در محل.'}</p>
+                                </div>
+                                <button disabled className={'btn primary'}>
+                                    {'＋ مأموریت جدید'}
+                                </button>
+                            </div>
+                            <div className={'sectiongrid'}>
+                                <div className={'panel info'}>
+                                    <small>{labels['field']}</small>
+                                    <strong>—</strong>
+                                    <p>{disconnected}</p>
+                                </div>
+                                <div className={'panel info'}>
+                                    <small>{labels['field']}</small>
+                                    <strong>—</strong>
+                                    <p>{disconnected}</p>
+                                </div>
+                                <div className={'panel info'}>
+                                    <small>{labels['field']}</small>
+                                    <strong>—</strong>
+                                    <p>{disconnected}</p>
+                                </div>
+                            </div>
+                            <div className={'panel'} style={{ marginTop: '14px' }}>
+                                <div className={'tablewrap'}>
+                                    <table>
+                                        <thead>
+                                            <tr>
+                                                <th>{'مأموریت'}</th>
+                                                <th>{'مشتری / محل'}</th>
+                                                <th>{'تکنسین'}</th>
+                                                <th>{'زمان'}</th>
+                                                <th>{'وضعیت'}</th>
+                                                <th>{'تیکت'}</th>
+                                            </tr>
+                                        </thead>
+                                        {rows('field', 6)}
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                        {'\n'}
+                        <div className={page === 'reports' ? 'page active' : 'page'} id={'reports'}>
+                            <div className={'pagehead'}>
+                                <div>
+                                    <h1>{'گزارش‌های مدیریتی'}</h1>
+                                    <p>{'عملکرد تیم، کیفیت خدمات و سلامت قراردادها.'}</p>
+                                </div>
+                                <button disabled className={'btn secondary'}>
+                                    {'خروجی گزارش'}
+                                </button>
+                            </div>
+                            <div className={'sectiongrid'}>
+                                <div className={'panel info'}>
+                                    <small>{'نرخ حل در اولین تماس'}</small>
+                                    <strong>—</strong>
+                                    <p>{'First Contact Resolution'}</p>
+                                </div>
+                                <div className={'panel info'}>
+                                    <small>{'میانگین زمان حل'}</small>
+                                    <strong>—</strong>
+                                    <p>{'Mean Time To Resolution'}</p>
+                                </div>
+                                <div className={'panel info'}>
+                                    <small>{'رضایت مشتری'}</small>
+                                    <strong>—</strong>
+                                    <p>{'بر اساس نظرسنجی پس از بستن تیکت'}</p>
+                                </div>
+                            </div>
+                        </div>
+                        {'\n'}
+                        <div className={page === 'settings' ? 'page active' : 'page'} id={'settings'}>
+                            <div className={'pagehead'}>
+                                <div>
+                                    <h1>{'تنظیمات سامانه'}</h1>
+                                    <p>{'پیکربندی سازمان، امنیت، کانال‌های ارتباطی و سیاست‌های مشتریان.'}</p>
+                                </div>
+                            </div>
+                            <div className={'sectiongrid'}>
+                                <div className={'panel info'}>
+                                    <small>{'سازمان'}</small>
+                                    <strong>{'هویت طلوع تکنولوژی'}</strong>
+                                    <p>{'لوگوی رسمی، رنگ‌های سازمانی سرمه‌ای و نارنجی، زبان و دامنه پورتال مشتری.'}</p>
+                                </div>
+                                <div
+                                    tabIndex={0}
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter') setDialog('security');
+                                    }}
+                                    className={'panel info'}
+                                    onClick={() => {
+                                        setDialog('security');
+                                    }}
+                                    role={'button'}
+                                >
+                                    <small>{'امنیت'}</small>
+                                    <strong>{'نقش‌ها و دسترسی‌ها'}</strong>
+                                    <p>{'RBAC، MFA، نشست‌ها، سیاست رمز عبور و ثبت رویداد.'}</p>
+                                </div>
+                                <div className={'panel info'}>
+                                    <small>{'ارتباطات'}</small>
+                                    <strong>{'تلفن و ریموت'}</strong>
+                                    <p>{'تنظیم اتصال SIP/PBX، WebRTC، Remote Gateway و Agentها.'}</p>
+                                </div>
+                                <div className={'panel info'}>
+                                    <small>{'چندمشتری'}</small>
+                                    <strong>{'سیاست‌های جداسازی'}</strong>
+                                    <p>{'Tenant isolation، دامنه‌ها و تنظیمات اختصاصی مشتریان.'}</p>
+                                </div>
+                            </div>
+                        </div>
+                        {'\n'}
+                    </section>
+                </main>
+            </div>
+            {'\n'}
+            {'\n'}
+            {'\n'}
+            {'\n'}
+            {dialog && (
+                <div id="modal" className="modalback show">
+                    <div className="modal">
+                        <div className="modalhead">
+                            <h3>
+                                {dialog === 'menu'
+                                    ? 'فضای کاری'
+                                    : dialog === 'security'
+                                      ? 'امنیت'
+                                      : dialog === 'tickets'
+                                        ? 'ثبت درخواست جدید'
+                                        : 'ثبت تجهیز'}
+                            </h3>
+                            <button className="close" onClick={() => setDialog(null)}>
+                                ×
+                            </button>
+                        </div>
+                        <div className="modalbody" style={{ maxHeight: '75dvh', overflowY: 'auto' }}>
+                            {dialog === 'menu' ? (
+                                <div className="formgrid">
+                                    {(Object.keys(labels) as (keyof typeof labels)[]).map((k) => (
+                                        <button
+                                            className="btn secondary"
+                                            key={k}
+                                            onClick={() => {
+                                                go(k);
+                                                setDialog(null);
+                                            }}
+                                        >
+                                            {labels[k]}
+                                        </button>
+                                    ))}
+                                </div>
+                            ) : dialog === 'security' ? (
+                                <Security orgs={orgs} mfa={mfa} pending={pending} />
+                            ) : (
+                                <form
+                                    onSubmit={(e) => {
+                                        e.preventDefault();
+                                        form.transform((d) => ({ ...d, kind: dialog }));
+                                        form.post('/records', {
+                                            onSuccess: () => setDialog(null),
+                                        });
+                                    }}
+                                >
+                                    <div className="formgrid">
+                                        <label>
+                                            مشتری
+                                            <select
+                                                required
+                                                value={form.data.organization}
+                                                onChange={(e) => form.setData('organization', e.target.value)}
+                                            >
+                                                {writable(dialog).map((o) => (
+                                                    <option key={o.id} value={o.id}>
+                                                        {o.name}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        </label>
+                                        <label>
+                                            {dialog === 'tickets' ? 'موضوع' : 'نام تجهیز'}
+                                            <input
+                                                required
+                                                maxLength={200}
+                                                value={form.data.title}
+                                                onChange={(e) => form.setData('title', e.target.value)}
+                                            />
+                                        </label>
+                                    </div>
+                                    <p role="alert">{Object.values(form.errors).join(' ')}</p>
+                                    <button
+                                        className="btn primary"
+                                        disabled={!form.data.title.trim() || form.processing}
+                                    >
+                                        ثبت
+                                    </button>
+                                </form>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            )}
+        </>
+    );
+}

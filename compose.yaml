@@ -1,0 +1,87 @@
+name: tolou-itsm
+x-environment: &base
+  APP_ENV: production
+  APP_DEBUG: "false"
+  APP_NAME: Tolou
+  APP_BASE_PATH: /srv/tolou
+  APP_KEY: ${APP_KEY:?}
+  APP_URL: ${SITE_URL:?}
+  LOG_CHANNEL: stderr
+  LOG_LEVEL: warn
+  RUST_LOG: warn
+  DB_CONNECTION: postgres
+  SESSION_DRIVER: database
+  SESSION_LIFETIME: "120"
+  SESSION_ENCRYPT: "true"
+  SESSION_SECURE_COOKIE: ${SECURE:?}
+  CACHE_STORE: database
+  QUEUE_CONNECTION: sync
+  INERTIA_SSR: "false"
+  FILESYSTEM_DISK: local
+  MAIL_MAILER: ${MAIL_MAILER:-log}
+  MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:-no-reply@example.invalid}
+  MAIL_FROM_NAME: Tolou
+  RESEND_API_KEY: ${RESEND_API_KEY:-}
+services:
+  db:
+    image: postgres:17-bookworm@sha256:d37cf83f425854e3332fe14def56d7f1562ee512fe7b7888b9754e3b62d32a85
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: tolou
+      POSTGRES_PASSWORD: ${DB_ROOT:?}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    networks: [backend]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d tolou -h 127.0.0.1"]
+      interval: 4s
+      timeout: 4s
+      retries: 45
+  admin:
+    image: tolou-itsm:phase1
+    pull_policy: never
+    profiles: [maintenance]
+    networks: [backend]
+    environment:
+      <<: *base
+      DATABASE_URL: postgres://tolou_migrate:${DB_MIGRATE:?}@db:5432/tolou
+  app:
+    image: tolou-itsm:phase1
+    pull_policy: never
+    build:
+      context: .
+      args:
+        JOBS: ${JOBS:-2}
+    restart: unless-stopped
+    stop_grace_period: 35s
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [backend,front]
+    environment:
+      <<: *base
+      SERVER_HOST: 0.0.0.0
+      SERVER_PORT: "8000"
+      DATABASE_URL: postgres://tolou_web:${DB_WEB:?}@db:5432/tolou
+    volumes:
+      - storage:/srv/tolou/storage
+  edge:
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    restart: unless-stopped
+    depends_on: [app]
+    networks: [front]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+      - caddy_config:/config
+networks:
+  backend:
+    internal: true
+  front: {}
+volumes:
+  postgres: {}
+  storage: {}
+  certificates: {}
+  caddy_config: {}
