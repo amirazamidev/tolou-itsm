@@ -7,7 +7,7 @@
 برای نصب تازه روی Ubuntu نسخه 22.04، 24.04 یا 26.04 با معماری x86_64، دستور زیر را با دسترسی sudo و ابزار curl اجرا کنید.
 
 ```bash
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/amirazamidev/tolou-itsm/v0.1.1/setup.sh)"
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/amirazamidev/tolou-itsm/v0.1.2/setup.sh)"
 ```
 
 دامنه را بدون پیشوند وارد کنید یا برای نصب خصوصی Enter بزنید. نصب‌کننده ابتدا هش بسته را کنترل می‌کند. فایل‌های وابستگی Rust همراه بسته انتشار هستند. نصب به دسترسی شبکه برای دریافت Docker و ایمیج‌ها نیاز دارد.

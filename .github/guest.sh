@@ -39,6 +39,10 @@ done
 ssh -F ssh.conf fresh 'cloud-init status --wait; set -e; cat /etc/os-release; test ! -e /opt/tolou-itsm; if command -v docker; then exit 1; fi; command -v curl; df -h /'
 scp -F ssh.conf "$GITHUB_WORKSPACE/README.md" "$GITHUB_WORKSPACE/.github/smoke.py" "$GITHUB_WORKSPACE/.github/acme.sh" "$GITHUB_WORKSPACE/.github/renew.sh" fresh:
 ssh -F ssh.conf fresh 'sudo apt-get update -qq && sudo apt-get install -y python3-pexpect'
+if [[ ${UPGRADE:-false} == true ]]; then
+  ssh -F ssh.conf fresh 'python3 -u smoke.py --upgrade && sudo /opt/tolou-itsm/manage.sh status'
+  exit
+fi
 if [[ ${LAB_TLS:-false} == true ]]; then
   ssh -F ssh.conf fresh 'python3 -u smoke.py --tls && bash renew.sh'
   exit

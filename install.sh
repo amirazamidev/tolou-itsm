@@ -10,9 +10,9 @@ valid_domain(){
 }
 domain=""
 case "${1:-}" in
-  --help|-h) echo 'sudo bash install.sh [--private | --domain support.example.com | --check | --resume]'; exit 0 ;;
+  --help|-h) echo 'sudo bash install.sh [--private | --domain support.example.com | --upgrade | --check | --resume]'; exit 0 ;;
   --domain) [[ $# == 2 ]] && valid_domain "$2" || fail 'Use a lowercase DNS name without protocol, path or port.'; domain=$2 ;;
-  --private|--resume|--check|'') [[ $# -le 1 ]] || fail 'Unexpected arguments.' ;;
+  --private|--upgrade|--resume|--check|'') [[ $# -le 1 ]] || fail 'Unexpected arguments.' ;;
   *) fail 'Unknown option. See --help.' ;;
 esac
 sha256sum --quiet -c SHA256SUMS || fail 'Damaged or incomplete bundle.'
@@ -26,6 +26,43 @@ fi
 [[ $ID == ubuntu && $VERSION_ID =~ ^(22\.04|24\.04|26\.04)$ ]] || fail 'Ubuntu Server 22.04, 24.04 or 26.04 LTS required.'
 [[ $(uname -m) == x86_64 ]] || fail 'This package targets x86_64.'
 dest=/opt/tolou-itsm
+if [[ ${1:-} == --upgrade ]]; then
+  [[ -f $dest/.env && -f $dest/.migrated && -f $dest/manage.sh && -f $dest/mode ]] || fail 'Complete the original installation first.'
+  unset DOCKER_HOST DOCKER_CONTEXT COMPOSE_FILE COMPOSE_PROJECT_NAME
+  exec 9>"$dest/.install.lock"
+  flock -n 9 || fail 'Another installer is running.'
+  mode=$(<"$dest/mode")
+  [[ $mode == private || $mode == public ]] || fail 'Invalid mode'
+  dc(){ (cd "$dest"; docker compose --ansi never --progress plain -p tolou-itsm --env-file .env -f compose.yaml -f "$mode.yaml" "$@"); }
+  [[ -n $(dc ps -q db) && -n $(dc ps -q app) ]] || fail 'Start Tolou before upgrading.'
+  current=$(docker inspect --format '{{.Image}}' "$(dc ps -q app)")
+  docker build --progress plain -t tolou-itsm:directory .
+  bash "$dest/manage.sh" backup
+  snapshot=$(mktemp -d "$dest/backups/pre-directory.XXXXXXXX")
+  cp -a "$dest/app" "$dest/db" "$dest/manage.sh" "$snapshot/"
+  docker tag "$current" tolou-itsm:before-directory
+  docker tag tolou-itsm:directory tolou-itsm:phase1
+  rollback(){
+    trap - ERR
+    docker tag "$current" tolou-itsm:phase1
+    dc up -d --no-build --no-deps --force-recreate app || true
+    dc restart edge || true
+    echo "Upgrade failed. Previous application image restored. Snapshot: $snapshot" >&2
+    exit 1
+  }
+  trap rollback ERR
+  dc run --rm -T --no-deps admin migrate --force
+  dc up -d --no-build --no-deps --force-recreate app
+  dc restart edge
+  bash "$dest/manage.sh" status
+  trap - ERR
+  cp -R app db "$dest/"
+  install -m 0700 manage.sh "$dest/manage.sh"
+  chmod -R a+rX "$dest/app/public" "$dest/app/resources/views"
+  echo "Upgrade complete. Snapshot: $snapshot"
+  exit 0
+fi
+
 if [[ ${1:-} == --resume ]]; then
   [[ -f $dest/.env && -f $dest/manage.sh ]] || fail 'No installation to resume.'
   exec bash "$dest/manage.sh" initialize

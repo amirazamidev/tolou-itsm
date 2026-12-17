@@ -2,6 +2,10 @@ import subprocess, pathlib, pexpect, secrets, sys
 import http.cookiejar, urllib.request, urllib.parse, json, re
 password = secrets.token_urlsafe(24)
 command = next(l for l in pathlib.Path("README.md").read_text().splitlines() if l.startswith("bash -c "))
+upgrade = "--upgrade" in sys.argv
+new_command = command
+if upgrade:
+    command = command.replace("v0.1.2", "v0.1.1")
 p = pexpect.spawn("/bin/bash", ["-c", command], encoding="utf-8", codec_errors="replace", timeout=2100, dimensions=(40,160))
 p.logfile_read = sys.stdout
 p.expect("Enter", timeout=180)
@@ -34,3 +38,29 @@ assert workspace["component"] == "Workspace"
 assert json.loads(workspace["props"]["live"])["organizations"][0]["name"] == "TestOrg"
 print("Owner login and organization verified.")
 
+
+if upgrade:
+    subprocess.run(["bash","-c",new_command+" -- --upgrade"],check=True)
+    workspace = page(client.open(url))
+    assert json.loads(workspace["props"]["live"])["organizations"][0]["name"] == "TestOrg"
+    print("Existing owner, session and organization preserved.")
+if "directory" in json.loads(workspace["props"]["live"]):
+    def save(kind, org, name, **kwargs):
+        data = dict(kind=kind, organization=org, name=name, contact="", phone="", email="", password="", verified=False)
+        data.update(kwargs)
+        token = urllib.parse.unquote(next(c.value for c in cookies if c.name=="XSRF-TOKEN"))
+        req = urllib.request.Request(url+"/directory",json.dumps(data).encode(),{"Content-Type":"application/json","X-XSRF-TOKEN":token,"Accept":"application/json","Origin":url,"Referer":url+"/"})
+        assert json.load(client.open(req))["saved"]
+    def live():
+        return json.loads(page(client.open(url))["props"]["live"])
+    base = live()["organizations"][0]["id"]
+    save("customer",base,"Customer A",contact="Manager")
+    org = next(o["id"] for o in live()["organizations"] if o["name"]=="Customer A")
+    save("profile",org,"Customer A",phone="+12025550123")
+    save("technician",org,"Test Technician",email="tech@example.invalid",password=secrets.token_urlsafe(24),verified=True)
+    info = live()
+    assert info["directory"][org]["phone"]=="+12025550123"
+    assert any(m["role"]=="technician" for o in info["organizations"] if o["id"]==org for m in o["access"]["members"])
+    print("Customer, phone and technician saved and reloaded.")
+else:
+    raise RuntimeError("Directory migration missing")

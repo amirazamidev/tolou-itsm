@@ -2,6 +2,10 @@ name: Clean Ubuntu Server
 on:
   workflow_dispatch:
     inputs:
+      upgrade:
+        type: boolean
+        default: false
+        description: Upgrade from v0.1.1 and verify the owner account
       tls:
         type: boolean
         default: false
@@ -18,6 +22,7 @@ jobs:
           persist-credentials: false
       - run: bash .github/guest.sh
         env:
+          UPGRADE: ${{ inputs.upgrade }}
           LAB_TLS: ${{ inputs.tls }}
       - if: failure()
         run: |

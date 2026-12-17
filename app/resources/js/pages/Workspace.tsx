@@ -1,9 +1,10 @@
+import { Entry, titles, type Directory, type Mode } from '../Directory';
 import { Operations, Summary, states, priority, slaText, type OperationsData } from '../Operations';
 import { router, useForm } from '@inertiajs/react';
 import { useState, useEffect, type ReactNode } from 'react';
 import { Security, type Org } from '../Security';
 type Item = { id: string; title: string; org: string; date: string };
-type Live = { organizations: Org[]; tickets: Item[]; assets: Item[]; ops: OperationsData };
+type Live = { directory: Directory; organizations: Org[]; tickets: Item[]; assets: Item[]; ops: OperationsData };
 type Counts = { id: string; assets: number | null; tickets: number | null };
 const num = (n: number | null | undefined) => (n == null ? '—' : n.toLocaleString('fa-IR'));
 const date = (s: string) => new Date(s).toLocaleString('fa-IR');
@@ -36,10 +37,10 @@ export default function Workspace({
     mfa: boolean;
     pending: string | null;
 }) {
-    const { organizations: orgs, tickets, assets, ops }: Live = JSON.parse(live);
+    const { organizations: orgs, tickets, assets, ops, directory }: Live = JSON.parse(live);
     const counts: Counts[] = JSON.parse(data);
     const [page, setPage] = useState<keyof typeof labels>('dashboard');
-    const [dialog, setDialog] = useState<'menu' | 'security' | 'tickets' | 'assets' | null>(null);
+    const [dialog, setDialog] = useState<Mode | 'menu' | 'security' | 'tickets' | 'assets' | null>(null);
     const [search, query] = useState('');
     const [company, filter] = useState('');
     const form = useForm({ organization: '', title: '' });
@@ -113,10 +114,28 @@ export default function Workspace({
                     return (
                         <tr key={o.id}>
                             <td>
-                                <b>{o.name}</b>
+                                {directory[o.id]?.owner ? (
+                                    <button
+                                        style={{
+                                            font: 'inherit',
+                                            background: 'none',
+                                            border: 0,
+                                            cursor: 'pointer',
+                                            color: 'inherit',
+                                        }}
+                                        onClick={() => {
+                                            setSelected(o.id);
+                                            setDialog('profile');
+                                        }}
+                                    >
+                                        <b>{o.name}</b>
+                                    </button>
+                                ) : (
+                                    <b>{o.name}</b>
+                                )}
                             </td>
                             <td dir="ltr">{o.id}</td>
-                            <td>—</td>
+                            <td>{directory[o.id]?.contact || '—'}</td>
                             <td>—</td>
                             <td>{num(c?.assets)}</td>
                             <td>{num(c?.tickets)}</td>
@@ -641,7 +660,13 @@ export default function Workspace({
                                     <h1>{'شرکت‌های مشتری'}</h1>
                                     <p>{'پرونده هر مشتری، شعب، کاربران، قراردادها و سوابق خدمات.'}</p>
                                 </div>
-                                <button disabled className={'btn primary'}>
+                                <button
+                                    onClick={() => {
+                                        setSelected('');
+                                        setDialog('customer');
+                                    }}
+                                    className={'btn primary'}
+                                >
                                     {'＋ افزودن مشتری'}
                                 </button>
                             </div>
@@ -691,25 +716,42 @@ export default function Workspace({
                                     <h1>{'کارشناسان و تیم‌ها'}</h1>
                                     <p>{'تخصیص ظرفیت، وضعیت حضور و مهارت‌های فنی تیم پشتیبانی.'}</p>
                                 </div>
-                                <button disabled className={'btn primary'}>
-                                    {'＋ دعوت کارشناس'}
+                                <button
+                                    onClick={() => {
+                                        setSelected('');
+                                        setDialog('technician');
+                                    }}
+                                    className={'btn primary'}
+                                >
+                                    {'＋ ثبت کارشناس'}
                                 </button>
                             </div>
-                            <div className={'sectiongrid'}>
-                                <div className={'panel info'}>
-                                    <small>{labels['technicians']}</small>
-                                    <strong>—</strong>
-                                    <p>{disconnected}</p>
-                                </div>
-                                <div className={'panel info'}>
-                                    <small>{labels['technicians']}</small>
-                                    <strong>—</strong>
-                                    <p>{disconnected}</p>
-                                </div>
-                                <div className={'panel info'}>
-                                    <small>{labels['technicians']}</small>
-                                    <strong>—</strong>
-                                    <p>{disconnected}</p>
+                            <div className="panel">
+                                <div className="tablewrap">
+                                    <table>
+                                        <thead>
+                                            <tr>
+                                                <th>کارشناس</th>
+                                                <th>شرکت</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {orgs.flatMap(
+                                                (o) =>
+                                                    o.access?.members
+                                                        .filter((m) => m.role === 'technician')
+                                                        .map((m) => (
+                                                            <tr key={o.id + m.id}>
+                                                                <td>{m.name}</td>
+                                                                <td>{o.name}</td>
+                                                            </tr>
+                                                        )) || [],
+                                            )}
+                                        </tbody>
+                                    </table>
+                                    {!orgs.some((o) => o.access?.members.some((m) => m.role === 'technician')) && (
+                                        <p>کارشناسی برای نمایش وجود ندارد.</p>
+                                    )}
                                 </div>
                             </div>
                         </div>
@@ -753,6 +795,8 @@ export default function Workspace({
                         {'\n'}
                         {['phone', 'chat', 'remote', 'contracts'].includes(page) && (
                             <Operations
+                                directory={directory}
+                                newTicket={() => open('tickets')}
                                 key={page + selected}
                                 initial={selected}
                                 page={page}
@@ -846,7 +890,21 @@ export default function Workspace({
                                 </div>
                             </div>
                             <div className={'sectiongrid'}>
-                                <div className={'panel info'}>
+                                <div
+                                    role="button"
+                                    tabIndex={0}
+                                    onClick={() => {
+                                        setSelected('');
+                                        setDialog('profile');
+                                    }}
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter') {
+                                            setSelected('');
+                                            setDialog('profile');
+                                        }
+                                    }}
+                                    className={'panel info'}
+                                >
                                     <small>{'سازمان'}</small>
                                     <strong>{'هویت طلوع تکنولوژی'}</strong>
                                     <p>{'لوگوی رسمی، رنگ‌های سازمانی سرمه‌ای و نارنجی، زبان و دامنه پورتال مشتری.'}</p>
@@ -866,12 +924,38 @@ export default function Workspace({
                                     <strong>{'نقش‌ها و دسترسی‌ها'}</strong>
                                     <p>{'RBAC، MFA، نشست‌ها، سیاست رمز عبور و ثبت رویداد.'}</p>
                                 </div>
-                                <div className={'panel info'}>
+                                <div
+                                    role="button"
+                                    tabIndex={0}
+                                    onClick={() => {
+                                        go('phone');
+                                    }}
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter') {
+                                            go('phone');
+                                        }
+                                    }}
+                                    className={'panel info'}
+                                >
                                     <small>{'ارتباطات'}</small>
                                     <strong>{'تلفن و ریموت'}</strong>
                                     <p>{'تنظیم اتصال SIP/PBX، WebRTC، Remote Gateway و Agentها.'}</p>
                                 </div>
-                                <div className={'panel info'}>
+                                <div
+                                    role="button"
+                                    tabIndex={0}
+                                    onClick={() => {
+                                        setSelected('');
+                                        setDialog('security');
+                                    }}
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter') {
+                                            setSelected('');
+                                            setDialog('security');
+                                        }
+                                    }}
+                                    className={'panel info'}
+                                >
                                     <small>{'چندمشتری'}</small>
                                     <strong>{'سیاست‌های جداسازی'}</strong>
                                     <p>{'Tenant isolation، دامنه‌ها و تنظیمات اختصاصی مشتریان.'}</p>
@@ -891,20 +975,33 @@ export default function Workspace({
                     <div className="modal">
                         <div className="modalhead">
                             <h3>
-                                {dialog === 'menu'
-                                    ? 'فضای کاری'
-                                    : dialog === 'security'
-                                      ? 'امنیت'
-                                      : dialog === 'tickets'
-                                        ? 'ثبت درخواست جدید'
-                                        : 'ثبت تجهیز'}
+                                {dialog === 'customer' || dialog === 'technician' || dialog === 'profile'
+                                    ? titles[dialog]
+                                    : dialog === 'menu'
+                                      ? 'فضای کاری'
+                                      : dialog === 'security'
+                                        ? 'امنیت'
+                                        : dialog === 'tickets'
+                                          ? 'ثبت درخواست جدید'
+                                          : 'ثبت تجهیز'}
                             </h3>
                             <button className="close" onClick={() => setDialog(null)}>
                                 ×
                             </button>
                         </div>
                         <div className="modalbody" style={{ maxHeight: '75dvh', overflowY: 'auto' }}>
-                            {dialog === 'menu' ? (
+                            {dialog === 'customer' || dialog === 'technician' || dialog === 'profile' ? (
+                                <Entry
+                                    initial={selected}
+                                    orgs={orgs.filter((o) => directory[o.id]?.owner)}
+                                    directory={directory}
+                                    mode={dialog}
+                                    close={() => {
+                                        query('');
+                                        setDialog(null);
+                                    }}
+                                />
+                            ) : dialog === 'menu' ? (
                                 <div className="formgrid">
                                     {(Object.keys(labels) as (keyof typeof labels)[]).map((k) => (
                                         <button

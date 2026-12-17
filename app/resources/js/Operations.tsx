@@ -1,3 +1,4 @@
+import { Dial, type Directory } from './Directory';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { router } from '@inertiajs/react';
 import Pusher from 'pusher-js';
@@ -69,6 +70,8 @@ export type OperationsData = {
     remote: Consent[];
 };
 type Props = {
+    directory: Directory;
+    newTicket: () => void;
     ops: OperationsData;
     orgs: Org[];
     tickets: RecordItem[];
@@ -407,7 +410,7 @@ function Calendar({ policy, save, busy }: { policy?: Policy; save: (v: object) =
         </form>
     );
 }
-export function Operations({ ops, orgs, tickets, assets, page, socket, initial }: Props) {
+export function Operations({ directory, newTicket, ops, orgs, tickets, assets, page, socket, initial }: Props) {
     const list =
         page === 'chat'
             ? tickets
@@ -509,6 +512,16 @@ export function Operations({ ops, orgs, tickets, assets, page, socket, initial }
                 )}
             </div>
             <div className="panel">
+                {page === 'phone' && (
+                    <>
+                        <Dial directory={directory} orgs={orgs} />
+                        {!t && orgs.some((o) => o.ticketWrite) && (
+                            <button className="btn secondary" onClick={newTicket}>
+                                ثبت تیکت برای سابقه تماس
+                            </button>
+                        )}
+                    </>
+                )}
                 {!modal && error && <p role="alert">{error}</p>}
                 {page === 'chat' &&
                     (t ? (
@@ -701,6 +714,8 @@ export function Operations({ ops, orgs, tickets, assets, page, socket, initial }
                                                     <label>
                                                         شماره
                                                         <input
+                                                            key={t.org}
+                                                            defaultValue={directory[t.org]?.phone}
                                                             name="number"
                                                             dir="ltr"
                                                             required

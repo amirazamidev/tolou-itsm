@@ -18,10 +18,12 @@ pub fn routes(route: &mut Router) {
     route.post("/mfa/change", factors::change).middleware(Throttle::per_minute(7));
     route.post("/access",workspace::access);
     route.post("/records",workspace::store);
+    route.post("/directory",crate::http::handlers::directory::store).middleware(Throttle::per_minute(15));
     route.post("/operations",operations::store).middleware(Throttle::per_minute(120));
     route.get("/threads/{ticket}",operations::show);
     route.fallback(async || laravel::abort(404));
 }
+
 
 
 
