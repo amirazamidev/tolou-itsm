@@ -1,0 +1,19 @@
+name: Clean Ubuntu Server
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash .github/guest.sh
+      - if: failure()
+        run: |
+          cd "$RUNNER_TEMP"
+          if test -f ssh.conf; then
+            ssh -F ssh.conf fresh 'sudo docker ps -a; sudo docker logs --tail 20 tolou-itsm-app-1' || true
+          fi

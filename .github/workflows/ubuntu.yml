@@ -1,5 +1,5 @@
 name: Ubuntu installation
-on: [push, workflow_dispatch]
+on: workflow_dispatch
 permissions:
   contents: read
 jobs:
@@ -28,4 +28,9 @@ jobs:
           sudo /opt/tolou-itsm/manage.sh restart
       - name: Diagnostics
         if: failure()
-        run: sudo docker ps -a || true
+        run: |
+          sudo docker ps -a || true
+          for svc in app edge db; do
+            sudo docker logs --tail 25 tolou-itsm-$svc-1 2>&1 | sed -E 's/[0-9a-f]{64}/[redacted]/g' || true
+          done
+
