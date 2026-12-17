@@ -10,7 +10,7 @@ field(){ sed -n "s/^$1=//p" .env; }
 url=$(field SITE_URL)
 [[ -n $url && -s .env && -s Caddyfile ]]
 unset APP_KEY DB_ROOT DB_MIGRATE DB_WEB MAIL_FROM_ADDRESS MAIL_MAILER RESEND_API_KEY SITE_URL SECURE JOBS
-dc(){ docker compose -p tolou-itsm --env-file .env -f compose.yaml -f "$mode.yaml" "$@"; }
+dc(){ docker compose --ansi never --progress plain -p tolou-itsm --env-file .env -f compose.yaml -f "$mode.yaml" "$@"; }
 sql(){ dc exec -T db psql -X -v ON_ERROR_STOP=1 -U postgres -d tolou "$@"; }
 ready(){
   local i
@@ -24,7 +24,7 @@ check(){
   local i host opts=()
   if [[ $mode == public ]]; then host=${url#https://}; opts=(--resolve "$host:443:127.0.0.1"); fi
   for i in {1..45}; do
-    if curl --noproxy '*' "${opts[@]}" --max-time 5 -fs "$url/up" >/dev/null && curl --noproxy '*' "${opts[@]}" --max-time 5 -fs "$url/" | grep -q 'data-page'; then
+    if curl --noproxy '*' "${opts[@]}" --max-time 5 -fs "$url/up" >/dev/null && curl --noproxy '*' "${opts[@]}" --max-time 5 -fs "$url/" | grep 'data-page' >/dev/null; then
       echo "Ready: $url"; return 0
     fi
     sleep 2
@@ -43,6 +43,7 @@ backup(){
 }
 provision(){
   [[ -t 0 ]] || { echo 'Interactive terminal required.' >&2; return 1; }
+  echo "Create a workspace. Password: 15 or more characters, up to 72 bytes."
   dc run --rm --no-deps admin tolou:provision
 }
 case "${1:-status}" in
@@ -50,12 +51,15 @@ case "${1:-status}" in
     exec 9>.install.lock; flock -n 9 || exit 1
     dc config -q
     if [[ ! -f .built ]] || ! docker image inspect tolou-itsm:phase1 >/dev/null 2>&1; then
+      echo "Building Tolou. The first Rust build can take several minutes."
       dc build app
       touch .built
     fi
+    echo "Starting PostgreSQL..."
     dc up -d db
     ready
     if [[ ! -f .migrated ]]; then
+      echo "Applying database migrations..."
       export MIGRATE_SECRET="$(field DB_MIGRATE)" WEB_SECRET="$(field DB_WEB)"
       [[ $MIGRATE_SECRET =~ ^[0-9a-f]{64}$ && $WEB_SECRET =~ ^[0-9a-f]{64}$ ]]
       dc exec -T -e MIGRATE_SECRET -e WEB_SECRET db psql -X -v ON_ERROR_STOP=1 -U postgres -d tolou < db/init.sql
@@ -70,6 +74,7 @@ case "${1:-status}" in
         echo 'No owner. Re-run install.sh --resume from an interactive SSH terminal.' >&2; exit 1
       fi
     fi
+    echo "Starting web services..."
     dc up -d --no-build app edge
     check
     echo 'Administration: sudo /opt/tolou-itsm/manage.sh status'

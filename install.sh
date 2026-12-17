@@ -32,7 +32,7 @@ if [[ ${1:-} == --resume ]]; then
 fi
 [[ ! -e $dest && ! -L $dest ]] || fail "Existing $dest preserved. Use --resume for an interrupted installation."
 if [[ $# == 0 ]]; then
-  read -rp 'دامنه را بدون https:// وارد کنید. برای نصب خصوصی فقط Enter بزنید: ' domain
+  read -rp 'Domain (e.g. support.example.com), or press Enter for private access: ' domain || fail 'Interactive input required. Use --private or --domain HOST.'
   if [[ -n $domain ]]; then valid_domain "$domain" || fail 'Invalid domain.'; fi
 fi
 domain=${domain:-}
@@ -48,7 +48,9 @@ if command -v ss >/dev/null; then
 fi
 unset DOCKER_HOST DOCKER_CONTEXT COMPOSE_FILE COMPOSE_PROJECT_NAME
 export DEBIAN_FRONTEND=noninteractive
+export LC_ALL=C.UTF-8
 if ! command -v docker >/dev/null; then
+  echo "Installing Docker and Compose..."
   apt-get update
   apt-get install -y ca-certificates curl openssl
   install -d -m 0755 /etc/apt/keyrings
@@ -106,5 +108,5 @@ $url {
     reverse_proxy app:8000
 }
 EOF
-echo "If interrupted, run the installer again with --resume."
+echo "If interrupted, run: sudo /opt/tolou-itsm/manage.sh initialize"
 exec bash ./manage.sh initialize
