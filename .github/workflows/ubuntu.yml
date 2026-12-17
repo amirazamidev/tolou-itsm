@@ -1,0 +1,31 @@
+name: Ubuntu installation
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  install:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare disposable VM without Docker
+        run: |
+          sudo systemctl stop docker.socket docker.service containerd.service
+          sudo apt-get purge -y $(dpkg-query -W -f='${Package}\n' | grep -E '^(docker-ce(-cli|-rootless-extras)?|docker-compose-plugin|docker-buildx-plugin|containerd.io|docker.io)$')
+          test ! -x /usr/bin/docker
+          test ! -e /opt/tolou-itsm
+          sudo apt-get update -qq
+          sudo apt-get install -y python3-pexpect
+      - name: Install from public release
+        run: /usr/bin/python3 .github/smoke.py
+      - name: Check services and persistence
+        run: |
+          sudo /opt/tolou-itsm/manage.sh status
+          sudo /opt/tolou-itsm/manage.sh backup
+          sudo /opt/tolou-itsm/manage.sh restart
+      - name: Diagnostics
+        if: failure()
+        run: sudo docker ps -a || true
