@@ -5,7 +5,7 @@ command = next(l for l in pathlib.Path("README.md").read_text().splitlines() if 
 upgrade = "--upgrade" in sys.argv
 new_command = command
 if upgrade:
-    command = command.replace("v0.1.2", "v0.1.1")
+    command = command.replace("v0.1.3", "v0.1.2")
 p = pexpect.spawn("/bin/bash", ["-c", command], encoding="utf-8", codec_errors="replace", timeout=2100, dimensions=(40,160))
 p.logfile_read = sys.stdout
 p.expect("Enter", timeout=180)
@@ -61,6 +61,25 @@ if "directory" in json.loads(workspace["props"]["live"]):
     info = live()
     assert info["directory"][org]["phone"]=="+12025550123"
     assert any(m["role"]=="technician" for o in info["organizations"] if o["id"]==org for m in o["access"]["members"])
+    assert any(a["org"] == org for a in info["agents"]) and info["visits"] == []
     print("Customer, phone and technician saved and reloaded.")
 else:
     raise RuntimeError("Directory migration missing")
+
+def write(path, data):
+    token = urllib.parse.unquote(next(c.value for c in cookies if c.name=="XSRF-TOKEN"))
+    req = urllib.request.Request(url+path,json.dumps(data).encode(),{"Content-Type":"application/json","X-XSRF-TOKEN":token,"Origin":url,"Referer":url+"/"})
+    return client.open(req)
+write("/records",dict(organization=org,kind="tickets",title="Test repair")).read()
+ticket = next(t["id"] for t in live()["tickets"] if t["org"] == org)
+def operation(kind, **fields):
+    req = dict(organization=org,kind=kind,payload=json.dumps(dict(ticket=ticket,**fields)))
+    assert json.load(write("/operations",req))["saved"]
+operation("visit",tech=info["agents"][0]["id"],scheduled="2027-01-03T10:00:00Z",place="Customer office")
+visit = live()["visits"][0]
+assert visit["ticket"] == ticket
+operation("finish",id=visit["id"],report="Repaired")
+assert live()["visits"][0]["report"] == "Repaired"
+operation("state",state="resolved",priority="normal")
+assert live()["ops"]["clocks"][ticket]["state"]=="resolved"
+print("Field assignment, completion and ticket resolution verified.")

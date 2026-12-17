@@ -8,7 +8,7 @@ use super::{factors,workspace};
 pub struct Action {
     #[validate(required,uuid)]
     organization: String,
-    #[validate(required,one_of("message","note","read","typing","state","call","request","approve","reject","revoke","policy"))]
+    #[validate(required,one_of("message","note","read","typing","state","call","request","approve","reject","revoke","policy","visit","finish"))]
     kind: String,
     #[validate(required,max_length(12000))]
     payload: String,

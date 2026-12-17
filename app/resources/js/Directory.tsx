@@ -4,7 +4,7 @@ import type { Org } from './Security';
 export type Directory = Record<string, { owner: boolean; phone: string; contact: string }>;
 export type Mode = 'customer' | 'technician' | 'profile';
 export const titles = { customer: 'افزودن مشتری', technician: 'ثبت کارشناس', profile: 'اطلاعات و شماره تماس شرکت' };
-const digits = (v: string) =>
+export const digits = (v: string) =>
     v
         .trim()
         .replace(/[۰-۹٠-٩]/g, (d) => String(d.charCodeAt(0) % 16))

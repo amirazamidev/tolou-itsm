@@ -5,7 +5,7 @@ on:
       upgrade:
         type: boolean
         default: false
-        description: Upgrade from v0.1.1 and verify the owner account
+        description: Upgrade from v0.1.2 and verify the owner account
       tls:
         type: boolean
         default: false

@@ -1,10 +1,17 @@
+import { Visits, download, type FieldData } from '../Visits';
 import { Entry, titles, type Directory, type Mode } from '../Directory';
-import { Operations, Summary, states, priority, slaText, type OperationsData } from '../Operations';
+import { Operations, Summary, risk, states, priority, slaText, type OperationsData } from '../Operations';
 import { router, useForm } from '@inertiajs/react';
 import { useState, useEffect, type ReactNode } from 'react';
 import { Security, type Org } from '../Security';
 type Item = { id: string; title: string; org: string; date: string };
-type Live = { directory: Directory; organizations: Org[]; tickets: Item[]; assets: Item[]; ops: OperationsData };
+type Live = FieldData & {
+    directory: Directory;
+    organizations: Org[];
+    tickets: Item[];
+    assets: Item[];
+    ops: OperationsData;
+};
 type Counts = { id: string; assets: number | null; tickets: number | null };
 const num = (n: number | null | undefined) => (n == null ? '—' : n.toLocaleString('fa-IR'));
 const date = (s: string) => new Date(s).toLocaleString('fa-IR');
@@ -37,7 +44,7 @@ export default function Workspace({
     mfa: boolean;
     pending: string | null;
 }) {
-    const { organizations: orgs, tickets, assets, ops, directory }: Live = JSON.parse(live);
+    const { organizations: orgs, tickets, assets, ops, directory, agents, visits }: Live = JSON.parse(live);
     const counts: Counts[] = JSON.parse(data);
     const [page, setPage] = useState<keyof typeof labels>('dashboard');
     const [dialog, setDialog] = useState<Mode | 'menu' | 'security' | 'tickets' | 'assets' | null>(null);
@@ -45,15 +52,28 @@ export default function Workspace({
     const [company, filter] = useState('');
     const form = useForm({ organization: '', title: '' });
     const [selected, setSelected] = useState('');
+    const [expanded, expand] = useState(false),
+        [bucket, setBucket] = useState(0);
+    const assigned = new Map(visits.filter((v) => !v.finished).map((v) => [v.ticket, v.tech]));
+    function mean(field: 'first_reply' | 'resolved_at') {
+        const samples = tickets.flatMap((t) => {
+            const end = ops.clocks[t.id]?.[field];
+            return end ? [Date.parse(end) - Date.parse(t.date)] : [];
+        });
+        return samples.length
+            ? num(Math.round(samples.reduce((sum, v) => sum + v, 0) / samples.length / 60000)) + ' دقیقه'
+            : '—';
+    }
     const openTickets = tickets.filter((i) => ops.clocks[i.id]?.state !== 'resolved');
     useEffect(() => {
-        if (!['dashboard', 'contracts', 'remote', 'tickets'].includes(page)) return;
+        if (!['dashboard', 'contracts', 'remote', 'tickets', 'field', 'reports'].includes(page)) return;
         const timer = setInterval(() => {
             if (!document.hidden) router.reload({ only: ['live'] });
         }, 30000);
         return () => clearInterval(timer);
     }, [page]);
     const go = (id: keyof typeof labels) => {
+        setBucket(0);
         setSelected('');
         query('');
         filter('');
@@ -74,9 +94,12 @@ export default function Workspace({
                     {['همه درخواست‌ها', 'بحرانی', 'بدون مسئول', 'نزدیک نقض SLA'].map((label, i) => (
                         <button
                             key={label}
-                            disabled={i !== 0}
-                            onClick={() => go('tickets')}
-                            className={i ? 'btn secondary' : 'btn soft'}
+                            aria-pressed={i === bucket}
+                            onClick={() => {
+                                if (i === 0) go('tickets');
+                                else setBucket(i === bucket ? 0 : i);
+                            }}
+                            className={i === bucket ? 'btn soft' : 'btn secondary'}
                         >
                             {label}
                         </button>
@@ -138,7 +161,7 @@ export default function Workspace({
                             <td>{directory[o.id]?.contact || '—'}</td>
                             <td>—</td>
                             <td>{num(c?.assets)}</td>
-                            <td>{num(c?.tickets)}</td>
+                            <td>{num(c?.tickets == null ? null : openTickets.filter((i) => i.org === o.id).length)}</td>
                             <td>—</td>
                         </tr>
                     );
@@ -147,8 +170,12 @@ export default function Workspace({
             result = (kind === 'assets' ? assets : tickets)
                 .filter((i) =>
                     kind === 'dashboard'
-                        ? ops.clocks[i.id]?.state !== 'resolved'
-                        : (!company || company === i.org) && i.title.includes(search),
+                        ? ops.clocks[i.id]?.state !== 'resolved' &&
+                          (!bucket ||
+                              (bucket === 1 && ops.clocks[i.id]?.priority === 'critical') ||
+                              (bucket === 2 && !assigned.has(i.id)) ||
+                              (bucket === 3 && risk(ops.clocks[i.id]) === 1))
+                        : (!company || company === i.org) && (i.title.includes(search) || i.id.includes(search)),
                 )
                 .slice(0, kind === 'dashboard' ? 4 : undefined)
                 .map((i) => {
@@ -177,8 +204,8 @@ export default function Workspace({
                                 <span className="sub">{i.title}</span>
                             </td>
                             <td>{orgName(i.org)}</td>
-                            <td>—</td>
-                            <td>—</td>
+                            <td>{priority[ops.clocks[i.id]?.priority]}</td>
+                            <td>{assigned.get(i.id) || '—'}</td>
                             <td>{state}</td>
                         </tr>
                     ) : (
@@ -205,7 +232,7 @@ export default function Workspace({
                             <td>{orgName(i.org)}</td>
                             <td>—</td>
                             <td>{priority[ops.clocks[i.id]?.priority]}</td>
-                            <td>—</td>
+                            <td>{assigned.get(i.id) || '—'}</td>
                             <td>{state}</td>
                             <td>{slaText(ops.clocks[i.id])}</td>
                         </tr>
@@ -223,7 +250,9 @@ export default function Workspace({
             </tbody>
         );
     }
-    const activity = [...tickets, ...assets].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 3);
+    const activity = [...tickets, ...assets]
+        .sort((a, b) => b.date.localeCompare(a.date))
+        .slice(0, expanded ? undefined : 3);
     const disconnected = 'اتصال برقرار نشده است';
     return (
         <>
@@ -512,7 +541,7 @@ export default function Workspace({
                                             {'◷'}
                                         </span>
                                     </div>
-                                    <strong>—</strong>
+                                    <strong>{mean('first_reply')}</strong>
                                     <span className={'trend'}>—</span>
                                 </div>
                             </div>
@@ -561,7 +590,16 @@ export default function Workspace({
                                     <div className={'panel'}>
                                         <div className={'panelhead'}>
                                             <h2>{'جریان فعالیت‌ها'}</h2>
-                                            <a>{'همه فعالیت‌ها'}</a>
+                                            <a
+                                                role="button"
+                                                tabIndex={0}
+                                                onKeyDown={(e) => {
+                                                    if (e.key === 'Enter') expand(!expanded);
+                                                }}
+                                                onClick={() => expand(!expanded)}
+                                            >
+                                                {expanded ? 'نمایش کمتر' : 'همه فعالیت‌ها'}
+                                            </a>
                                         </div>
                                         <div className={'activity'}>
                                             {activity.map((i) => (
@@ -808,58 +846,43 @@ export default function Workspace({
                             />
                         )}
                         <div className={page === 'field' ? 'page active' : 'page'} id={'field'}>
-                            <div className={'pagehead'}>
-                                <div>
-                                    <h1>{'اعزام و خدمات حضوری'}</h1>
-                                    <p>{'زمان‌بندی مأموریت، تخصیص تکنسین و ثبت گزارش حضور در محل.'}</p>
-                                </div>
-                                <button disabled className={'btn primary'}>
-                                    {'＋ مأموریت جدید'}
-                                </button>
-                            </div>
-                            <div className={'sectiongrid'}>
-                                <div className={'panel info'}>
-                                    <small>{labels['field']}</small>
-                                    <strong>—</strong>
-                                    <p>{disconnected}</p>
-                                </div>
-                                <div className={'panel info'}>
-                                    <small>{labels['field']}</small>
-                                    <strong>—</strong>
-                                    <p>{disconnected}</p>
-                                </div>
-                                <div className={'panel info'}>
-                                    <small>{labels['field']}</small>
-                                    <strong>—</strong>
-                                    <p>{disconnected}</p>
-                                </div>
-                            </div>
-                            <div className={'panel'} style={{ marginTop: '14px' }}>
-                                <div className={'tablewrap'}>
-                                    <table>
-                                        <thead>
-                                            <tr>
-                                                <th>{'مأموریت'}</th>
-                                                <th>{'مشتری / محل'}</th>
-                                                <th>{'تکنسین'}</th>
-                                                <th>{'زمان'}</th>
-                                                <th>{'وضعیت'}</th>
-                                                <th>{'تیکت'}</th>
-                                            </tr>
-                                        </thead>
-                                        {rows('field', 6)}
-                                    </table>
-                                </div>
-                            </div>
+                            {page === 'field' && (
+                                <Visits agents={agents} visits={visits} open={openTickets} company={orgName} />
+                            )}
                         </div>
-                        {'\n'}
                         <div className={page === 'reports' ? 'page active' : 'page'} id={'reports'}>
                             <div className={'pagehead'}>
                                 <div>
                                     <h1>{'گزارش‌های مدیریتی'}</h1>
                                     <p>{'عملکرد تیم، کیفیت خدمات و سلامت قراردادها.'}</p>
                                 </div>
-                                <button disabled className={'btn secondary'}>
+                                <button
+                                    className="btn secondary"
+                                    onClick={() =>
+                                        download([
+                                            [
+                                                'شناسه',
+                                                'تیکت',
+                                                'شرکت',
+                                                'تاریخ',
+                                                'اولویت',
+                                                'وضعیت',
+                                                'تکنسین اعزامی',
+                                                'SLA',
+                                            ],
+                                            ...tickets.map((i) => [
+                                                i.id,
+                                                i.title,
+                                                orgName(i.org) || '',
+                                                i.date,
+                                                priority[ops.clocks[i.id].priority],
+                                                states[ops.clocks[i.id].state],
+                                                assigned.get(i.id) || '',
+                                                slaText(ops.clocks[i.id]),
+                                            ]),
+                                        ])
+                                    }
+                                >
                                     {'خروجی گزارش'}
                                 </button>
                             </div>
@@ -871,7 +894,7 @@ export default function Workspace({
                                 </div>
                                 <div className={'panel info'}>
                                     <small>{'میانگین زمان حل'}</small>
-                                    <strong>—</strong>
+                                    <strong>{mean('resolved_at')}</strong>
                                     <p>{'Mean Time To Resolution'}</p>
                                 </div>
                                 <div className={'panel info'}>
@@ -1024,7 +1047,11 @@ export default function Workspace({
                                         e.preventDefault();
                                         form.transform((d) => ({ ...d, kind: dialog }));
                                         form.post('/records', {
-                                            onSuccess: () => setDialog(null),
+                                            onSuccess: () => {
+                                                query('');
+                                                filter('');
+                                                setDialog(null);
+                                            },
                                         });
                                     }}
                                 >

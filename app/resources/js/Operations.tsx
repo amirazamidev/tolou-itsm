@@ -1,4 +1,4 @@
-import { Dial, type Directory } from './Directory';
+import { Dial, digits, type Directory } from './Directory';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { router } from '@inertiajs/react';
 import Pusher from 'pusher-js';
@@ -118,7 +118,7 @@ function token() {
             ?.slice(11) ?? '',
     );
 }
-async function post(org: string, kind: string, payload: object) {
+export async function post(org: string, kind: string, payload: object) {
     const r = await fetch('/operations', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-XSRF-TOKEN': token() },
@@ -527,7 +527,15 @@ export function Operations({ directory, newTicket, ops, orgs, tickets, assets, p
                     (t ? (
                         <>
                             <div className="tabletools">{selector}</div>
-                            <Thread key={t.id} ticket={t} rights={ops.rights[t.org]} socket={socket} />
+                            <Thread
+                                key={t.id}
+                                ticket={t}
+                                rights={{
+                                    ...ops.rights[t.org],
+                                    reply: ops.rights[t.org].reply && ops.clocks[t.id].state !== 'resolved',
+                                }}
+                                socket={socket}
+                            />
                         </>
                     ) : (
                         <p>تیکتی برای گفت‌وگو وجود ندارد.</p>
@@ -719,6 +727,7 @@ export function Operations({ directory, newTicket, ops, orgs, tickets, assets, p
                                                             name="number"
                                                             dir="ltr"
                                                             required
+                                                            onChange={(e) => (e.target.value = digits(e.target.value))}
                                                             pattern="[+]?[0-9]{2,20}"
                                                         />
                                                     </label>
