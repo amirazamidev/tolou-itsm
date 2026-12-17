@@ -1,5 +1,11 @@
 name: Clean Ubuntu Server
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      tls:
+        type: boolean
+        default: false
+        description: Test public mode against a disposable ACME CA
 permissions:
   contents: read
 jobs:
@@ -11,9 +17,11 @@ jobs:
         with:
           persist-credentials: false
       - run: bash .github/guest.sh
+        env:
+          LAB_TLS: ${{ inputs.tls }}
       - if: failure()
         run: |
           cd "$RUNNER_TEMP"
           if test -f ssh.conf; then
-            ssh -F ssh.conf fresh 'sudo docker ps -a; sudo docker logs --tail 20 tolou-itsm-app-1' || true
+            ssh -F ssh.conf fresh 'sudo docker ps -a; sudo docker logs --tail 20 tolou-itsm-app-1; sudo docker logs --tail 30 tolou-itsm-edge-1; sudo docker logs --tail 15 issuer' || true
           fi
