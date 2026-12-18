@@ -2,8 +2,13 @@ import { useState } from 'react';
 import { router } from '@inertiajs/react';
 import type { Org } from './Security';
 export type Directory = Record<string, { owner: boolean; phone: string; contact: string }>;
-export type Mode = 'customer' | 'technician' | 'profile';
-export const titles = { customer: 'افزودن مشتری', technician: 'ثبت کارشناس', profile: 'اطلاعات و شماره تماس شرکت' };
+export type Mode = 'requester' | 'customer' | 'technician' | 'profile';
+export const titles = {
+    requester: 'افزودن کاربر شرکت',
+    customer: 'افزودن مشتری',
+    technician: 'ثبت کارشناس',
+    profile: 'اطلاعات و شماره تماس شرکت',
+};
 export const digits = (v: string) =>
     v
         .trim()
@@ -26,7 +31,7 @@ export function Entry({
         [busy, lock] = useState(false),
         [error, fail] = useState('');
     const edit = mode === 'profile',
-        tech = mode === 'technician';
+        tech = mode === 'technician' || mode === 'requester';
     if (!orgs.length) return <p>فقط مالک سازمان مجاز به ثبت و ویرایش است.</p>;
     return (
         <form
@@ -80,6 +85,9 @@ export function Entry({
                 }
             }}
         >
+            {mode === 'requester' && (
+                <p>کاربر با ایمیل و رمز خود وارد می‌شود و فقط تیکت‌های خودش را در این شرکت می‌بیند.</p>
+            )}
             <div className="formgrid">
                 <label>
                     {mode === 'customer' ? 'سازمان مبنا' : 'شرکت'}
@@ -92,7 +100,7 @@ export function Entry({
                     </select>
                 </label>
                 <label>
-                    {tech ? 'نام کارشناس' : 'نام شرکت'}
+                    {mode === 'requester' ? 'نام کاربر' : tech ? 'نام کارشناس' : 'نام شرکت'}
                     <input
                         key={id}
                         required

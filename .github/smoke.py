@@ -5,7 +5,7 @@ command = next(l for l in pathlib.Path("README.md").read_text().splitlines() if 
 upgrade = "--upgrade" in sys.argv
 new_command = command
 if upgrade:
-    command = command.replace("v0.1.3", "v0.1.2")
+    command = command.replace("v0.1.4", "v0.1.3")
 p = pexpect.spawn("/bin/bash", ["-c", command], encoding="utf-8", codec_errors="replace", timeout=2100, dimensions=(40,160))
 p.logfile_read = sys.stdout
 p.expect("Enter", timeout=180)
@@ -83,3 +83,34 @@ assert live()["visits"][0]["report"] == "Repaired"
 operation("state",state="resolved",priority="normal")
 assert live()["ops"]["clocks"][ticket]["state"]=="resolved"
 print("Field assignment, completion and ticket resolution verified.")
+
+def customer_session(address):
+    passwd=secrets.token_urlsafe(24)
+    save("requester",org,"Requester",email=address,password=passwd,verified=True)
+    jar=http.cookiejar.CookieJar()
+    person=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+    def send(path,data):
+        token=urllib.parse.unquote(next(c.value for c in jar if c.name=="XSRF-TOKEN"))
+        req=urllib.request.Request(url+path,json.dumps(data).encode(),{"Content-Type":"application/json","X-XSRF-TOKEN":token,"Origin":url,"Referer":url+"/"})
+        return person.open(req)
+    person.open(url).read()
+    view=json.loads(page(send("/login",dict(email=address,password=passwd)))["props"]["live"])
+    assert view["personal"] and not view["tickets"] and not view["ops"]["clocks"]
+    return person,send
+
+person,send=customer_session("requester@example.invalid")
+send("/records",dict(organization=org,kind="tickets",title="Customer request",description="Cannot print")).read()
+view=json.loads(page(person.open(url))["props"]["live"])
+assert len(view["tickets"])==1
+ticket=view["tickets"][0]["id"]
+assert live()["submitters"][ticket]=="Requester"
+assert json.load(client.open(url+"/threads/"+ticket))["messages"][0]["body"]=="Cannot print"
+operation("message",body="Support reply")
+assert json.load(person.open(url+"/threads/"+ticket))["messages"][-1]["body"]=="Support reply"
+peer,_=customer_session("peer@example.invalid")
+try:
+    peer.open(url+"/threads/"+ticket)
+    raise AssertionError("Unexpected peer access")
+except urllib.error.HTTPError as ex:
+    assert ex.code==404
+print("PASS requester login, private ticket creation, support reply and coworker isolation")

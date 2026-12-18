@@ -6,7 +6,7 @@ use serde_json::{Value,json};
 pub struct Entry {
     #[validate(required,uuid)]
     organization:String,
-    #[validate(required,one_of("customer","profile","technician"))]
+    #[validate(required,one_of("customer","profile","technician","requester"))]
     kind:String,
     #[validate(required,max_length(150))]
     name:String,
@@ -19,7 +19,7 @@ pub struct Entry {
 pub async fn store(auth:Auth<User>,session:Session,Valid(input):Valid<Entry>)->laravel::Result<Json<Value>>{
     let actor=super::factors::current(&auth,&session).await?.id.to_string();
     let Entry{organization,kind,name,contact,phone,email,password,verified}=input;
-    let (contact,phone,email,password)=(contact.unwrap_or_default(),phone.unwrap_or_default(),email.unwrap_or_default(),password.unwrap_or_default());let digest=if kind=="technician" {
+    let (contact,phone,email,password)=(contact.unwrap_or_default(),phone.unwrap_or_default(),email.unwrap_or_default(),password.unwrap_or_default());let digest=if kind=="technician" || kind=="requester" {
         if !verified || password.chars().count()<15 || password.len()>72 { return Err(laravel::abort(422)); }
         laravel::hash::make(password).await?.0
     } else { String::new() };

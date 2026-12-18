@@ -50,17 +50,20 @@ pub struct Create {
     organization:String,
     #[validate(required,max_length(200))]
     title:String,
+    #[serde(default)] description:Option<String>,
     kind:String,
 }
 
 pub async fn store(auth:Auth<User>,session:Session,Valid(input):Valid<Create>)->laravel::Result<Redirect>{
     let actor=super::factors::current(&auth,&session).await?.id.to_string();
-    let Create{organization,title,kind}=input;
+    let Create{organization,title,kind,description}=input;
+    let description=description.unwrap_or_default();
+    if description.chars().count()>4000{return Err(laravel::abort(422))}
     if title.trim().is_empty(){return Err(laravel::abort(422))}
     let inserted=db::transaction(async |tx|{
         scope(tx,&actor).await?;
         let result=match kind.as_str(){
-            "tickets"=>db::query!(tx,"WITH writes AS (INSERT INTO tickets (tenant_id,organization_id,title) SELECT tenant_id,id,{title} FROM organizations WHERE id={organization}::uuid AND allowed(tenant_id,id,'tickets.create') RETURNING 1) SELECT count(*) FROM writes").scalar::<i64>().await?,
+            "tickets"=>db::query!(tx,"WITH writes AS (INSERT INTO tickets (tenant_id,organization_id,title,description) SELECT tenant_id,id,{title},{description} FROM organizations WHERE id={organization}::uuid AND allowed(tenant_id,id,'tickets.create') AND allowed(tenant_id,id,'tickets.read') RETURNING 1) SELECT count(*) FROM writes").scalar::<i64>().await?,
             "assets"=>db::query!(tx,"WITH writes AS (INSERT INTO assets (tenant_id,organization_id,title) SELECT tenant_id,id,{title} FROM organizations WHERE id={organization}::uuid AND allowed(tenant_id,id,'assets.create') RETURNING 1) SELECT count(*) FROM writes").scalar::<i64>().await?,
             _=>None,
         };

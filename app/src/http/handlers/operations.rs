@@ -38,7 +38,7 @@ pub async fn read_thread(auth:&Auth<User>,session:&Session,ticket:String)->larav
     if ticket.len()!=36 || !ticket.bytes().enumerate().all(|(i,b)|if [8,13,18,23].contains(&i){b==b'-'}else{b.is_ascii_hexdigit()}){return Ok(None)}
     db::transaction(async |tx|{
         workspace::scope(tx,&actor).await?;
-        let result=db::query!(tx,"SELECT thread_data({ticket}::uuid)").scalar::<String>().await?;
+        let result=db::query!(tx,"SELECT body FROM (SELECT thread_data({ticket}::uuid) AS body) AS visible WHERE body IS NOT NULL").scalar::<String>().await?;
         workspace::clear_scope(tx).await?;
         Ok(result)
     }).await

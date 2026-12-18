@@ -6,6 +6,8 @@ import { useState, useEffect, type ReactNode } from 'react';
 import { Security, type Org } from '../Security';
 type Item = { id: string; title: string; org: string; date: string };
 type Live = FieldData & {
+    personal: boolean;
+    submitters: Record<string, string>;
     directory: Directory;
     organizations: Org[];
     tickets: Item[];
@@ -44,13 +46,24 @@ export default function Workspace({
     mfa: boolean;
     pending: string | null;
 }) {
-    const { organizations: orgs, tickets, assets, ops, directory, agents, visits }: Live = JSON.parse(live);
+    const {
+        organizations: orgs,
+        tickets,
+        assets,
+        ops,
+        directory,
+        agents,
+        visits,
+        personal,
+        submitters,
+    }: Live = JSON.parse(live);
     const counts: Counts[] = JSON.parse(data);
-    const [page, setPage] = useState<keyof typeof labels>('dashboard');
+    const [page, setPage] = useState<keyof typeof labels>(personal ? 'tickets' : 'dashboard');
+    const allowedPages = ['tickets', 'chat', 'settings'];
     const [dialog, setDialog] = useState<Mode | 'menu' | 'security' | 'tickets' | 'assets' | null>(null);
     const [search, query] = useState('');
     const [company, filter] = useState('');
-    const form = useForm({ organization: '', title: '' });
+    const form = useForm({ organization: '', title: '', description: '' });
     const [selected, setSelected] = useState('');
     const [expanded, expand] = useState(false),
         [bucket, setBucket] = useState(0);
@@ -84,7 +97,7 @@ export default function Workspace({
     const writable = (kind: string) => orgs.filter((o) => (kind === 'tickets' ? o.ticketWrite : o.assetWrite));
     function open(kind: 'tickets' | 'assets') {
         form.reset();
-        form.setData({ title: '', organization: writable(kind)[0]?.id ?? '' });
+        form.setData({ title: '', description: '', organization: writable(kind)[0]?.id ?? '' });
         setDialog(kind);
     }
     function tools(kind: string) {
@@ -230,7 +243,7 @@ export default function Workspace({
                                 </button>
                             </td>
                             <td>{orgName(i.org)}</td>
-                            <td>—</td>
+                            <td>{submitters[i.id] || '—'}</td>
                             <td>{priority[ops.clocks[i.id]?.priority]}</td>
                             <td>{assigned.get(i.id) || '—'}</td>
                             <td>{state}</td>
@@ -269,16 +282,18 @@ export default function Workspace({
                     </div>
                     <nav className={'nav'}>
                         <div className={'navlabel'}>{'فضای کاری'}</div>
-                        <a
-                            data-page={'dashboard'}
-                            onClick={() => {
-                                go('dashboard');
-                            }}
-                            className={page === 'dashboard' ? 'active' : ''}
-                        >
-                            <span className={'ico'}>{'▦'}</span>
-                            {'داشبورد عملیات'}
-                        </a>
+                        {!personal && (
+                            <a
+                                data-page={'dashboard'}
+                                onClick={() => {
+                                    go('dashboard');
+                                }}
+                                className={page === 'dashboard' ? 'active' : ''}
+                            >
+                                <span className={'ico'}>{'▦'}</span>
+                                {'داشبورد عملیات'}
+                            </a>
+                        )}
                         <a
                             data-page={'tickets'}
                             onClick={() => {
@@ -290,57 +305,67 @@ export default function Workspace({
                             {'مدیریت تیکت‌ها '}
                             <span className={'badge'}>{num(openTickets.length)}</span>
                         </a>
-                        <a
-                            data-page={'customers'}
-                            onClick={() => {
-                                go('customers');
-                            }}
-                            className={page === 'customers' ? 'active' : ''}
-                        >
-                            <span className={'ico'}>{'◉'}</span>
-                            {'شرکت‌های مشتری'}
-                        </a>
-                        <a
-                            data-page={'technicians'}
-                            onClick={() => {
-                                go('technicians');
-                            }}
-                            className={page === 'technicians' ? 'active' : ''}
-                        >
-                            <span className={'ico'}>{'⌘'}</span>
-                            {'کارشناسان و تیم‌ها'}
-                        </a>
-                        <a
-                            data-page={'assets'}
-                            onClick={() => {
-                                go('assets');
-                            }}
-                            className={page === 'assets' ? 'active' : ''}
-                        >
-                            <span className={'ico'}>{'▣'}</span>
-                            {'دارایی‌ها و تجهیزات'}
-                        </a>
+                        {!personal && (
+                            <a
+                                data-page={'customers'}
+                                onClick={() => {
+                                    go('customers');
+                                }}
+                                className={page === 'customers' ? 'active' : ''}
+                            >
+                                <span className={'ico'}>{'◉'}</span>
+                                {'شرکت‌های مشتری'}
+                            </a>
+                        )}
+                        {!personal && (
+                            <a
+                                data-page={'technicians'}
+                                onClick={() => {
+                                    go('technicians');
+                                }}
+                                className={page === 'technicians' ? 'active' : ''}
+                            >
+                                <span className={'ico'}>{'⌘'}</span>
+                                {'کارشناسان و تیم‌ها'}
+                            </a>
+                        )}
+                        {!personal && (
+                            <a
+                                data-page={'assets'}
+                                onClick={() => {
+                                    go('assets');
+                                }}
+                                className={page === 'assets' ? 'active' : ''}
+                            >
+                                <span className={'ico'}>{'▣'}</span>
+                                {'دارایی‌ها و تجهیزات'}
+                            </a>
+                        )}
                         <div className={'navlabel'}>{'مرکز ارتباطات'}</div>
-                        <a
-                            data-page={'phone'}
-                            onClick={() => {
-                                go('phone');
-                            }}
-                            className={page === 'phone' ? 'active' : ''}
-                        >
-                            <span className={'ico'}>{'◖'}</span>
-                            {'تلفن تحت وب'}
-                        </a>
-                        <a
-                            data-page={'remote'}
-                            onClick={() => {
-                                go('remote');
-                            }}
-                            className={page === 'remote' ? 'active' : ''}
-                        >
-                            <span className={'ico'}>{'▧'}</span>
-                            {'پشتیبانی ریموت'}
-                        </a>
+                        {!personal && (
+                            <a
+                                data-page={'phone'}
+                                onClick={() => {
+                                    go('phone');
+                                }}
+                                className={page === 'phone' ? 'active' : ''}
+                            >
+                                <span className={'ico'}>{'◖'}</span>
+                                {'تلفن تحت وب'}
+                            </a>
+                        )}
+                        {!personal && (
+                            <a
+                                data-page={'remote'}
+                                onClick={() => {
+                                    go('remote');
+                                }}
+                                className={page === 'remote' ? 'active' : ''}
+                            >
+                                <span className={'ico'}>{'▧'}</span>
+                                {'پشتیبانی ریموت'}
+                            </a>
+                        )}
                         <a
                             data-page={'chat'}
                             onClick={() => {
@@ -352,36 +377,42 @@ export default function Workspace({
                             {'گفت‌وگوها'}
                         </a>
                         <div className={'navlabel'}>{'مدیریت خدمات'}</div>
-                        <a
-                            data-page={'contracts'}
-                            onClick={() => {
-                                go('contracts');
-                            }}
-                            className={page === 'contracts' ? 'active' : ''}
-                        >
-                            <span className={'ico'}>{'▧'}</span>
-                            {'قراردادها و SLA'}
-                        </a>
-                        <a
-                            data-page={'field'}
-                            onClick={() => {
-                                go('field');
-                            }}
-                            className={page === 'field' ? 'active' : ''}
-                        >
-                            <span className={'ico'}>{'⌖'}</span>
-                            {'اعزام و خدمات حضوری'}
-                        </a>
-                        <a
-                            data-page={'reports'}
-                            onClick={() => {
-                                go('reports');
-                            }}
-                            className={page === 'reports' ? 'active' : ''}
-                        >
-                            <span className={'ico'}>{'▥'}</span>
-                            {'گزارش‌ها'}
-                        </a>
+                        {!personal && (
+                            <a
+                                data-page={'contracts'}
+                                onClick={() => {
+                                    go('contracts');
+                                }}
+                                className={page === 'contracts' ? 'active' : ''}
+                            >
+                                <span className={'ico'}>{'▧'}</span>
+                                {'قراردادها و SLA'}
+                            </a>
+                        )}
+                        {!personal && (
+                            <a
+                                data-page={'field'}
+                                onClick={() => {
+                                    go('field');
+                                }}
+                                className={page === 'field' ? 'active' : ''}
+                            >
+                                <span className={'ico'}>{'⌖'}</span>
+                                {'اعزام و خدمات حضوری'}
+                            </a>
+                        )}
+                        {!personal && (
+                            <a
+                                data-page={'reports'}
+                                onClick={() => {
+                                    go('reports');
+                                }}
+                                className={page === 'reports' ? 'active' : ''}
+                            >
+                                <span className={'ico'}>{'▥'}</span>
+                                {'گزارش‌ها'}
+                            </a>
+                        )}
                         <a
                             data-page={'settings'}
                             onClick={() => {
@@ -423,16 +454,18 @@ export default function Workspace({
                             <input
                                 className="search"
                                 style={{ font: 'inherit' }}
-                                placeholder="⌕   جست‌وجوی مشتری، تیکت، دستگاه..."
+                                placeholder={personal ? 'جست‌وجوی تیکت...' : '⌕   جست‌وجوی مشتری، تیکت، دستگاه...'}
                                 onKeyDown={(e) => {
                                     if (e.key === 'Enter') {
                                         const v = e.currentTarget.value;
                                         go(
-                                            orgs.some((o) => o.name.includes(v))
-                                                ? 'customers'
-                                                : assets.some((i) => i.title.includes(v))
-                                                  ? 'assets'
-                                                  : 'tickets',
+                                            personal
+                                                ? 'tickets'
+                                                : orgs.some((o) => o.name.includes(v))
+                                                  ? 'customers'
+                                                  : assets.some((i) => i.title.includes(v))
+                                                    ? 'assets'
+                                                    : 'tickets',
                                         );
                                         query(v);
                                     }
@@ -657,8 +690,12 @@ export default function Workspace({
                         <div className={page === 'tickets' ? 'page active' : 'page'} id={'tickets'}>
                             <div className={'pagehead'}>
                                 <div>
-                                    <h1>{'مدیریت تیکت‌ها'}</h1>
-                                    <p>{'صف واحد درخواست‌ها، ارجاع، اولویت و پیگیری SLA.'}</p>
+                                    <h1>{personal ? 'تیکت‌های من' : 'مدیریت تیکت‌ها'}</h1>
+                                    <p>
+                                        {personal
+                                            ? 'برای مشاهده پاسخ و ادامه گفت‌وگو، عنوان تیکت را انتخاب کنید.'
+                                            : 'صف واحد درخواست‌ها، ارجاع، اولویت و پیگیری SLA.'}
+                                    </p>
                                 </div>
                                 <button
                                     disabled={!writable('tickets').length}
@@ -679,7 +716,7 @@ export default function Workspace({
                                                 <th>{'شناسه'}</th>
                                                 <th>{'موضوع'}</th>
                                                 <th>{'مشتری'}</th>
-                                                <th>{'دسته'}</th>
+                                                <th>{'ثبت‌کننده'}</th>
                                                 <th>{'اولویت'}</th>
                                                 <th>{'مسئول'}</th>
                                                 <th>{'وضعیت'}</th>
@@ -707,6 +744,17 @@ export default function Workspace({
                                 >
                                     {'＋ افزودن مشتری'}
                                 </button>
+                                {orgs.some((o) => directory[o.id]?.owner) && (
+                                    <button
+                                        className="btn secondary"
+                                        onClick={() => {
+                                            setSelected(company);
+                                            setDialog('requester');
+                                        }}
+                                    >
+                                        ＋ افزودن کاربر شرکت
+                                    </button>
+                                )}
                             </div>
                             <div className={'metrics'}>
                                 <div className={'metric'}>
@@ -913,25 +961,29 @@ export default function Workspace({
                                 </div>
                             </div>
                             <div className={'sectiongrid'}>
-                                <div
-                                    role="button"
-                                    tabIndex={0}
-                                    onClick={() => {
-                                        setSelected('');
-                                        setDialog('profile');
-                                    }}
-                                    onKeyDown={(e) => {
-                                        if (e.key === 'Enter') {
+                                {!personal && (
+                                    <div
+                                        role="button"
+                                        tabIndex={0}
+                                        onClick={() => {
                                             setSelected('');
                                             setDialog('profile');
-                                        }
-                                    }}
-                                    className={'panel info'}
-                                >
-                                    <small>{'سازمان'}</small>
-                                    <strong>{'هویت طلوع تکنولوژی'}</strong>
-                                    <p>{'لوگوی رسمی، رنگ‌های سازمانی سرمه‌ای و نارنجی، زبان و دامنه پورتال مشتری.'}</p>
-                                </div>
+                                        }}
+                                        onKeyDown={(e) => {
+                                            if (e.key === 'Enter') {
+                                                setSelected('');
+                                                setDialog('profile');
+                                            }
+                                        }}
+                                        className={'panel info'}
+                                    >
+                                        <small>{'سازمان'}</small>
+                                        <strong>{'هویت طلوع تکنولوژی'}</strong>
+                                        <p>
+                                            {'لوگوی رسمی، رنگ‌های سازمانی سرمه‌ای و نارنجی، زبان و دامنه پورتال مشتری.'}
+                                        </p>
+                                    </div>
+                                )}
                                 <div
                                     tabIndex={0}
                                     onKeyDown={(e) => {
@@ -947,42 +999,46 @@ export default function Workspace({
                                     <strong>{'نقش‌ها و دسترسی‌ها'}</strong>
                                     <p>{'RBAC، MFA، نشست‌ها، سیاست رمز عبور و ثبت رویداد.'}</p>
                                 </div>
-                                <div
-                                    role="button"
-                                    tabIndex={0}
-                                    onClick={() => {
-                                        go('phone');
-                                    }}
-                                    onKeyDown={(e) => {
-                                        if (e.key === 'Enter') {
+                                {!personal && (
+                                    <div
+                                        role="button"
+                                        tabIndex={0}
+                                        onClick={() => {
                                             go('phone');
-                                        }
-                                    }}
-                                    className={'panel info'}
-                                >
-                                    <small>{'ارتباطات'}</small>
-                                    <strong>{'تلفن و ریموت'}</strong>
-                                    <p>{'تنظیم اتصال SIP/PBX، WebRTC، Remote Gateway و Agentها.'}</p>
-                                </div>
-                                <div
-                                    role="button"
-                                    tabIndex={0}
-                                    onClick={() => {
-                                        setSelected('');
-                                        setDialog('security');
-                                    }}
-                                    onKeyDown={(e) => {
-                                        if (e.key === 'Enter') {
+                                        }}
+                                        onKeyDown={(e) => {
+                                            if (e.key === 'Enter') {
+                                                go('phone');
+                                            }
+                                        }}
+                                        className={'panel info'}
+                                    >
+                                        <small>{'ارتباطات'}</small>
+                                        <strong>{'تلفن و ریموت'}</strong>
+                                        <p>{'تنظیم اتصال SIP/PBX، WebRTC، Remote Gateway و Agentها.'}</p>
+                                    </div>
+                                )}
+                                {!personal && (
+                                    <div
+                                        role="button"
+                                        tabIndex={0}
+                                        onClick={() => {
                                             setSelected('');
                                             setDialog('security');
-                                        }
-                                    }}
-                                    className={'panel info'}
-                                >
-                                    <small>{'چندمشتری'}</small>
-                                    <strong>{'سیاست‌های جداسازی'}</strong>
-                                    <p>{'Tenant isolation، دامنه‌ها و تنظیمات اختصاصی مشتریان.'}</p>
-                                </div>
+                                        }}
+                                        onKeyDown={(e) => {
+                                            if (e.key === 'Enter') {
+                                                setSelected('');
+                                                setDialog('security');
+                                            }
+                                        }}
+                                        className={'panel info'}
+                                    >
+                                        <small>{'چندمشتری'}</small>
+                                        <strong>{'سیاست‌های جداسازی'}</strong>
+                                        <p>{'Tenant isolation، دامنه‌ها و تنظیمات اختصاصی مشتریان.'}</p>
+                                    </div>
+                                )}
                             </div>
                         </div>
                         {'\n'}
@@ -998,7 +1054,10 @@ export default function Workspace({
                     <div className="modal">
                         <div className="modalhead">
                             <h3>
-                                {dialog === 'customer' || dialog === 'technician' || dialog === 'profile'
+                                {dialog === 'requester' ||
+                                dialog === 'customer' ||
+                                dialog === 'technician' ||
+                                dialog === 'profile'
                                     ? titles[dialog]
                                     : dialog === 'menu'
                                       ? 'فضای کاری'
@@ -1013,7 +1072,10 @@ export default function Workspace({
                             </button>
                         </div>
                         <div className="modalbody" style={{ maxHeight: '75dvh', overflowY: 'auto' }}>
-                            {dialog === 'customer' || dialog === 'technician' || dialog === 'profile' ? (
+                            {dialog === 'requester' ||
+                            dialog === 'customer' ||
+                            dialog === 'technician' ||
+                            dialog === 'profile' ? (
                                 <Entry
                                     initial={selected}
                                     orgs={orgs.filter((o) => directory[o.id]?.owner)}
@@ -1026,18 +1088,20 @@ export default function Workspace({
                                 />
                             ) : dialog === 'menu' ? (
                                 <div className="formgrid">
-                                    {(Object.keys(labels) as (keyof typeof labels)[]).map((k) => (
-                                        <button
-                                            className="btn secondary"
-                                            key={k}
-                                            onClick={() => {
-                                                go(k);
-                                                setDialog(null);
-                                            }}
-                                        >
-                                            {labels[k]}
-                                        </button>
-                                    ))}
+                                    {(Object.keys(labels) as (keyof typeof labels)[])
+                                        .filter((k) => !personal || allowedPages.includes(k))
+                                        .map((k) => (
+                                            <button
+                                                className="btn secondary"
+                                                key={k}
+                                                onClick={() => {
+                                                    go(k);
+                                                    setDialog(null);
+                                                }}
+                                            >
+                                                {labels[k]}
+                                            </button>
+                                        ))}
                                 </div>
                             ) : dialog === 'security' ? (
                                 <Security orgs={orgs} mfa={mfa} pending={pending} />
@@ -1080,6 +1144,20 @@ export default function Workspace({
                                             />
                                         </label>
                                     </div>
+                                    {dialog === 'tickets' && (
+                                        <div className="formgrid">
+                                            <label>
+                                                شرح درخواست
+                                                <textarea
+                                                    name="description"
+                                                    rows={4}
+                                                    maxLength={4000}
+                                                    value={form.data.description}
+                                                    onChange={(e) => form.setData('description', e.target.value)}
+                                                />
+                                            </label>
+                                        </div>
+                                    )}
                                     <p role="alert">{Object.values(form.errors).join(' ')}</p>
                                     <button
                                         className="btn primary"
